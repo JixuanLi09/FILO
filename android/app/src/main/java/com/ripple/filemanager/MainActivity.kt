@@ -300,6 +300,7 @@ class MainActivity : FragmentActivity() {
                         is AppAction.SetRecycleBinSettings -> viewModel.setRecycleBinSettings(action.enabled, action.retentionValue, action.retentionUnit)
                         is AppAction.SetThemeMode -> viewModel.setThemeMode(action.mode)
                         is AppAction.SetDarkSurfaceStyle -> viewModel.setDarkSurfaceStyle(action.style)
+                        is AppAction.SetMonochromeTheme -> viewModel.setMonochrome(action.enabled)
                         is AppAction.SetLanguage -> {
                             viewModel.setLanguage(action.tag)
                             recreate()

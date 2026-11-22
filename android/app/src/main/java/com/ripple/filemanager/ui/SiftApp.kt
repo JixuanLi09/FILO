@@ -179,6 +179,7 @@ fun SiftApp(
     SiftTheme(
         darkTheme = isDark,
         darkSurfaceStyle = state.darkSurfaceStyle,
+        isMonochrome = state.isMonochrome,
         dynamicColor = state.useDynamicSystemTheme,
         customHue = state.themeHue,
         lightnessOffset = state.themeLightnessOffset,
@@ -1558,20 +1559,25 @@ fun handleFileOpen(
     if (file.path.startsWith("/")) {
         onAction(AppAction.LogRecentAction(file.path, "Opened"))
     }
-    if (file.name.endsWith(".pdf", ignoreCase = true) || file.type == "image" || file.type == "doc" || listOf(".txt", ".json", ".md", ".csv", ".xml", ".log", ".kt", ".java", ".py", ".html", ".htm").any { file.name.endsWith(it, ignoreCase = true) }) {
+    val ext = file.name.substringAfterLast('.', "").lowercase(java.util.Locale.getDefault())
+
+    // 1. Binary Office formats (Excel, PowerPoint, Word Binary, OpenDocument) -> Delegate to external office apps
+    val isExternalOfficeDoc = ext in setOf("xlsx", "xls", "pptx", "ppt", "doc", "ods", "odp", "rtf")
+    if (isExternalOfficeDoc) {
+        if (state.query.isNotEmpty()) { focusManager.clearFocus(); onAction(AppAction.SetQuery("")) }
+        val mime = getMimeTypeForFile(file.name)
+        openFileInExternalApp(context, file, mime) { msg -> onAction(AppAction.ShowToast(msg)) }
+        return
+    }
+
+    // 2. In-App Viewable Documents (PDF, Word DOCX, Markdown, Text, Code) & Images
+    if (ext == "pdf" || ext == "docx" || file.type == "image" || listOf("txt", "json", "md", "csv", "xml", "log", "kt", "java", "py", "html", "htm").contains(ext)) {
         if (file.type == "image" && state.viewerImage == "Device default") {
             if (state.query.isNotEmpty()) { focusManager.clearFocus(); onAction(AppAction.SetQuery("")) }
             openFileInExternalApp(context, file, "image/*")
         } else if (file.type != "image" && state.viewerTextPdf == "Device default") {
-            val defaultMime = when {
-                file.name.endsWith(".pdf", ignoreCase = true) -> "application/pdf"
-                file.name.endsWith(".html", ignoreCase = true) || file.name.endsWith(".htm", ignoreCase = true) -> "text/html"
-                file.name.endsWith(".xml", ignoreCase = true) -> "text/xml"
-                file.name.endsWith(".json", ignoreCase = true) -> "application/json"
-                else -> "text/plain"
-            }
             if (state.query.isNotEmpty()) { focusManager.clearFocus(); onAction(AppAction.SetQuery("")) }
-            openFileInExternalApp(context, file, defaultMime)
+            openFileInExternalApp(context, file, getMimeTypeForFile(file.name))
         } else {
             focusManager.clearFocus()
             onAction(AppAction.ViewFile(file))
@@ -3899,18 +3905,56 @@ fun ViewerPreferenceItem(
     }
 }
 
-fun openFileInExternalApp(context: android.content.Context, file: com.ripple.filemanager.FileItem, defaultMime: String, onShowToast: ((String) -> Unit)? = null) {
+fun getMimeTypeForFile(fileName: String): String {
+    val ext = fileName.substringAfterLast('.', "").lowercase(java.util.Locale.getDefault())
+    return when (ext) {
+        "pdf" -> "application/pdf"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "doc" -> "application/msword"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "xls" -> "application/vnd.ms-excel"
+        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        "ppt" -> "application/vnd.ms-powerpoint"
+        "ods" -> "application/vnd.oasis.opendocument.spreadsheet"
+        "odp" -> "application/vnd.oasis.opendocument.presentation"
+        "odt" -> "application/vnd.oasis.opendocument.text"
+        "rtf" -> "application/rtf"
+        "csv" -> "text/csv"
+        "html", "htm" -> "text/html"
+        "xml" -> "text/xml"
+        "json" -> "application/json"
+        "txt", "log", "md", "kt", "java", "py", "js", "ts", "css", "sh", "properties", "conf", "ini" -> "text/plain"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "svg" -> "image/svg+xml"
+        "bmp" -> "image/bmp"
+        "heic" -> "image/heic"
+        "heif" -> "image/heif"
+        "mp3" -> "audio/mpeg"
+        "wav" -> "audio/wav"
+        "ogg" -> "audio/ogg"
+        "flac" -> "audio/flac"
+        "m4a", "aac" -> "audio/mp4"
+        "mp4" -> "video/mp4"
+        "mkv" -> "video/x-matroska"
+        "webm" -> "video/webm"
+        "avi" -> "video/x-msvideo"
+        "mov" -> "video/quicktime"
+        "zip" -> "application/zip"
+        "rar" -> "application/vnd.rar"
+        "7z" -> "application/x-7z-compressed"
+        "apk" -> "application/vnd.android.package-archive"
+        else -> "*/*"
+    }
+}
+
+fun openFileInExternalApp(context: android.content.Context, file: com.ripple.filemanager.FileItem, defaultMime: String = "*/*", onShowToast: ((String) -> Unit)? = null) {
     try {
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", java.io.File(file.path))
-        val mimeType = when {
-            file.name.endsWith(".pdf", ignoreCase = true) -> "application/pdf"
-            file.name.endsWith(".html", ignoreCase = true) || file.name.endsWith(".htm", ignoreCase = true) -> "text/html"
-            file.name.endsWith(".csv", ignoreCase = true) -> "text/csv"
-            file.name.endsWith(".json", ignoreCase = true) -> "application/json"
-            file.name.endsWith(".xml", ignoreCase = true) -> "text/xml"
-            file.name.endsWith(".txt", ignoreCase = true) || file.name.endsWith(".json", ignoreCase = true) || file.name.endsWith(".md", ignoreCase = true) || file.name.endsWith(".log", ignoreCase = true) || file.name.endsWith(".kt", ignoreCase = true) || file.name.endsWith(".java", ignoreCase = true) || file.name.endsWith(".py", ignoreCase = true) -> "text/plain"
-            else -> defaultMime
-        }
+        val resolvedMime = getMimeTypeForFile(file.name)
+        val mimeType = if (resolvedMime != "*/*") resolvedMime else defaultMime
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mimeType)
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -3922,7 +3966,8 @@ fun openFileInExternalApp(context: android.content.Context, file: com.ripple.fil
         context.startActivity(chooser)
     } catch (e: Exception) {
         e.printStackTrace()
-        val msg = context.getString(R.string.no_app_found)
+        val ext = file.name.substringAfterLast('.', "").uppercase(java.util.Locale.getDefault())
+        val msg = "No app found to open $ext file. Please install a compatible office viewer (such as Google Sheets, Microsoft 365, or WPS Office)."
         if (onShowToast != null) {
             onShowToast(msg)
         } else {

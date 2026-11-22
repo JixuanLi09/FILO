@@ -467,13 +467,6 @@ fun CategoryDetailView(
     }
 
     val context = LocalContext.current
-    val imageLoader = remember {
-        coil.ImageLoader.Builder(context)
-            .components {
-                add(coil.decode.VideoFrameDecoder.Factory())
-            }
-            .build()
-    }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(gridColumns),
@@ -482,7 +475,7 @@ fun CategoryDetailView(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(categoryData.files) { file ->
+        items(categoryData.files, key = { it.path }) { file ->
             val isSelected = selectedFiles.contains(file.id)
             val isMedia = file.type in setOf("image", "video")
             
@@ -502,7 +495,6 @@ fun CategoryDetailView(
                     }
                     coil.compose.AsyncImage(
                         model = requestBuilder,
-                        imageLoader = imageLoader,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop

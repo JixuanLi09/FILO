@@ -61,19 +61,28 @@ object ExpressiveTokens {
     val PastelViolet = Color(0xFFB892F2)
     val PastelPeach = Color(0xFFF8B8A8)
 
-    val OnPastel = Color(0xFF3B1C17)
+    var isMonochrome: Boolean = false
+    var isMonochromeDark: Boolean = true
 
-    fun categoryPastel(category: String): Color = when (category.lowercase()) {
-        "images", "image" -> PastelCoral
-        "videos", "video" -> PastelRose
-        "audio", "music" -> PastelViolet
-        "docs", "doc", "documents" -> PastelSky
-        "apps", "apk" -> PastelSage
-        "downloads", "download" -> PastelTeal
-        "archives", "archive", "zip", "rar", "7z" -> PastelLilac
-        "large", "big" -> PastelSand
-        "folder" -> PastelPeach
-        else -> PastelPeach
+    val OnPastel: Color
+        get() = if (isMonochrome) (if (isMonochromeDark) Color.White else Color.Black) else Color(0xFF3B1C17)
+
+    fun categoryPastel(category: String): Color {
+        if (isMonochrome) {
+            return if (isMonochromeDark) Color(0xFF222222) else Color(0xFFE4E4E4)
+        }
+        return when (category.lowercase()) {
+            "images", "image" -> PastelCoral
+            "videos", "video" -> PastelRose
+            "audio", "music" -> PastelViolet
+            "docs", "doc", "documents" -> PastelSky
+            "apps", "apk" -> PastelSage
+            "downloads", "download" -> PastelTeal
+            "archives", "archive", "zip", "rar", "7z" -> PastelLilac
+            "large", "big" -> PastelSand
+            "folder" -> PastelPeach
+            else -> PastelPeach
+        }
     }
 }
 
@@ -145,6 +154,40 @@ val LightExpressiveColorScheme = ExpressiveColorScheme(
     lineAlpha = ExpressiveTokens.LightLineAlpha,
     shadow = ExpressiveTokens.LightShadow,
     glow = ExpressiveTokens.LightGlow
+)
+
+val MonochromeAmoledExpressiveColorScheme = ExpressiveColorScheme(
+    bg = Color(0xFF000000),
+    container = Color(0xFF0A0A0A),
+    card = Color(0xFF121212),
+    insetCard = Color(0xFF060606),
+    accent = Color(0xFFFFFFFF),
+    ink = Color(0xFF000000),
+    sand = Color(0xFFE0E0E0),
+    text = Color(0xFFFFFFFF),
+    muted = Color(0xFF888888),
+    line = Color(0xFFFFFFFF),
+    lineAlpha = 0.14f,
+    shadow = Color(0x99000000),
+    glow = Color.Transparent,
+    isAmoled = true
+)
+
+val MonochromeLightExpressiveColorScheme = ExpressiveColorScheme(
+    bg = Color(0xFFFFFFFF),
+    container = Color(0xFFF5F5F5),
+    card = Color(0xFFEEEEEE),
+    insetCard = Color(0xFFFAFAFA),
+    accent = Color(0xFF000000),
+    ink = Color(0xFFFFFFFF),
+    sand = Color(0xFF333333),
+    text = Color(0xFF000000),
+    muted = Color(0xFF666666),
+    line = Color(0xFF000000),
+    lineAlpha = 0.12f,
+    shadow = Color(0x1F000000),
+    glow = Color.Transparent,
+    isAmoled = false
 )
 
 val LocalExpressiveColors = staticCompositionLocalOf { DarkExpressiveColorScheme }

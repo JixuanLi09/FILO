@@ -96,9 +96,14 @@ fun DocumentViewerScreen(
             else -> DocumentSource.Txt(file)
         }
 
-        val newRenderer = when (source) {
-            is DocumentSource.Pdf -> NativePdfRenderer(file)
-            else -> SyntheticDocumentRenderer(context, file, source)
+        val newRenderer = try {
+            when (source) {
+                is DocumentSource.Pdf -> NativePdfRenderer(file)
+                else -> SyntheticDocumentRenderer(context, file, source)
+            }
+        } catch (t: Throwable) {
+            android.util.Log.e("DocumentViewer", "Failed to initialize renderer for ${file.name}", t)
+            SyntheticDocumentRenderer(context, file, DocumentSource.Txt(file))
         }
 
         renderer = newRenderer
@@ -988,13 +993,7 @@ private fun ExpressiveDocBottomSheet(
                         "${context.packageName}.fileprovider",
                         File(fileItem.path)
                     )
-                    val mimeType = when (ext) {
-                        "pdf" -> "application/pdf"
-                        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                        "json" -> "application/json"
-                        "md", "txt" -> "text/plain"
-                        else -> "*/*"
-                    }
+                    val mimeType = getMimeTypeForFile(fileItem.name)
                     val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
                         setDataAndType(uri, mimeType)
                         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)

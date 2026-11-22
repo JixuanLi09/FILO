@@ -198,6 +198,7 @@ data class AppState(
     val sortMode: SortMode = SortMode.ALPHABETICAL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val darkSurfaceStyle: DarkSurfaceStyle = DarkSurfaceStyle.STANDARD,
+    val isMonochrome: Boolean = false,
     val themeHue: Float = 14f,
     val themeLightnessOffset: Float = 0f,
     val showThemeSheet: Boolean = false,
@@ -419,6 +420,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isLoading = true,
             themeMode = try { ThemeMode.valueOf(savedTheme ?: "SYSTEM") } catch(e: Exception) { ThemeMode.SYSTEM },
             darkSurfaceStyle = try { DarkSurfaceStyle.valueOf(savedDarkSurfaceStyle) } catch(e: Exception) { DarkSurfaceStyle.STANDARD },
+            isMonochrome = prefs.getBoolean("is_monochrome", false),
             currentLanguage = savedLanguage,
             themeHue = savedHue,
             themeLightnessOffset = savedThemeLightness,
@@ -2044,6 +2046,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setDarkSurfaceStyle(style: DarkSurfaceStyle) {
         prefs.edit().putString("dark_surface_style", style.name).apply()
         _state.update { it.copy(darkSurfaceStyle = style) }
+    }
+
+    fun setMonochrome(enabled: Boolean) {
+        prefs.edit().putBoolean("is_monochrome", enabled).apply()
+        _state.update { it.copy(isMonochrome = enabled) }
     }
 
     fun setLanguage(tag: String) {

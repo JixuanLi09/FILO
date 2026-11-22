@@ -842,14 +842,6 @@ fun FileShapeIcon(type: String, name: String = "", size: Int, path: String = "",
         
         if (isMediaOrDoc && path.isNotEmpty()) {
             val context = androidx.compose.ui.platform.LocalContext.current
-            val imageLoader = androidx.compose.runtime.remember {
-                coil.ImageLoader.Builder(context)
-                    .components {
-                        add(coil.decode.VideoFrameDecoder.Factory())
-                        add(DocumentThumbnailFetcher.Factory())
-                    }
-                    .build()
-            }
             androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
                 val requestBuilder = coil.request.ImageRequest.Builder(context)
                     .data(thumbnailLink ?: java.io.File(path))
@@ -859,7 +851,6 @@ fun FileShapeIcon(type: String, name: String = "", size: Int, path: String = "",
                 
                 AsyncImage(
                     model = requestBuilder.build(),
-                    imageLoader = imageLoader,
                     contentDescription = name,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

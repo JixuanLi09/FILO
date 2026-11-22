@@ -443,6 +443,33 @@ private fun SettingsThemeContent(state: AppState, onAction: (AppAction) -> Unit)
             )
         }
 
+        // Absolute Black & White (Monochrome AMOLED)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.monochrome_black_white),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.text
+                )
+                Text(
+                    text = stringResource(R.string.monochrome_black_white_subtitle),
+                    fontSize = 12.sp,
+                    color = colors.muted
+                )
+            }
+            ExpressiveSwitch(
+                checked = state.isMonochrome,
+                onCheckedChange = { 
+                    onAction(AppAction.SetMonochromeTheme(it)) 
+                }
+            )
+        }
+
         // Dynamic system theme
         Row(
             modifier = Modifier.fillMaxWidth(),

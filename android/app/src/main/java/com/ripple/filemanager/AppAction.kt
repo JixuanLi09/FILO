@@ -139,6 +139,7 @@ sealed class AppAction {
     // Theme & Customization
     data class SetThemeMode(val mode: ThemeMode) : AppAction()
     data class SetDarkSurfaceStyle(val style: DarkSurfaceStyle) : AppAction()
+    data class SetMonochromeTheme(val enabled: Boolean) : AppAction()
     data class SetLanguage(val tag: String) : AppAction()
     data class SetThemeHue(val hue: Float) : AppAction()
     data class SetThemeLightnessOffset(val offset: Float) : AppAction()

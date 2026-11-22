@@ -13,9 +13,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.apache.poi.xwpf.usermodel.XWPFDocument
 import java.io.File
-import java.io.FileInputStream
+import java.util.Locale
 
 sealed class DocumentSource {
     data class Pdf(val file: File) : DocumentSource()
@@ -108,11 +107,20 @@ class SyntheticDocumentRenderer(
     }
 
     private fun loadAndPaginate() {
-        val fullText = when (type) {
-            is DocumentSource.Docx -> parseDocx()
-            else -> parseText()
+        val fullText = try {
+            when (type) {
+                is DocumentSource.Docx -> parseDocx()
+                else -> parseText()
+            }
+        } catch (t: Throwable) {
+            "Error loading document: ${t.localizedMessage ?: "Unknown error"}"
         }
         
+        if (fullText.isBlank()) {
+            pages = listOf("Empty Document")
+            return
+        }
+
         val newPages = mutableListOf<CharSequence>()
         var currentIndex = 0
         
@@ -134,40 +142,97 @@ class SyntheticDocumentRenderer(
                 linesToFit = i + 1
             }
             
-            if (linesToFit == 0) {
-                // If even one line doesn't fit, force at least one line to avoid infinite loop
+            if (linesToFit <= 0) {
                 linesToFit = 1
             }
             
             val endOffset = staticLayout.getLineEnd(linesToFit - 1)
-            newPages.add(fullText.subSequence(currentIndex, endOffset))
-            currentIndex = endOffset
+            if (endOffset > currentIndex) {
+                newPages.add(fullText.subSequence(currentIndex, endOffset))
+                currentIndex = endOffset
+            } else {
+                // Safeguard against infinite loop if character does not fit on page
+                val nextAdvance = (currentIndex + 1).coerceAtMost(fullText.length)
+                newPages.add(fullText.subSequence(currentIndex, nextAdvance))
+                currentIndex = nextAdvance
+            }
         }
         
-        pages = newPages
+        pages = if (newPages.isEmpty()) listOf("Empty Document") else newPages
+    }
+
+    private fun isBinaryFile(file: File): Boolean {
+        val ext = file.extension.lowercase(Locale.getDefault())
+        if (ext in setOf("xlsx", "xls", "pptx", "ppt", "doc", "ods", "odp", "zip", "rar", "7z", "tar", "gz", "apk", "exe", "bin", "so", "class")) {
+            return true
+        }
+        return try {
+            file.inputStream().use { input ->
+                val buffer = ByteArray(512)
+                val read = input.read(buffer)
+                if (read > 0) {
+                    buffer.take(read).any { it == 0.toByte() }
+                } else false
+            }
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun parseText(): CharSequence {
+        if (isBinaryFile(file)) {
+            val ext = file.extension.uppercase(Locale.getDefault())
+            return "This file ($ext) is a binary document format and cannot be displayed as plain text.\n\nPlease open this file using a compatible app (such as Google Sheets, Microsoft 365, or WPS Office)."
+        }
         return try {
             file.readText()
         } catch (e: Exception) {
-            "Error reading file"
+            "Error reading file: ${e.message}"
         }
     }
 
     private fun parseDocx(): CharSequence {
         return try {
-            FileInputStream(file).use { fis ->
-                val document = XWPFDocument(fis)
-                val sb = java.lang.StringBuilder()
-                for (paragraph in document.paragraphs) {
-                    sb.append(paragraph.text).append("\n")
+            java.util.zip.ZipFile(file).use { zip ->
+                val entry = zip.getEntry("word/document.xml") 
+                    ?: return@use "Document structure not recognized (missing word/document.xml)."
+                
+                zip.getInputStream(entry).use { inputStream ->
+                    val parser = android.util.Xml.newPullParser()
+                    parser.setInput(inputStream, "UTF-8")
+                    val sb = StringBuilder()
+                    var eventType = parser.eventType
+
+                    while (eventType != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                        val name = parser.name?.substringAfter(':') ?: ""
+                        when (eventType) {
+                            org.xmlpull.v1.XmlPullParser.START_TAG -> {
+                                when (name) {
+                                    "t" -> {
+                                        val text = try { parser.nextText() } catch (e: Exception) { "" }
+                                        sb.append(text)
+                                    }
+                                    "br", "cr" -> sb.append("\n")
+                                    "tab" -> sb.append("\t")
+                                }
+                            }
+                            org.xmlpull.v1.XmlPullParser.END_TAG -> {
+                                when (name) {
+                                    "p" -> sb.append("\n\n")
+                                    "tr" -> sb.append("\n")
+                                    "tc" -> sb.append("  |  ")
+                                }
+                            }
+                        }
+                        eventType = try { parser.next() } catch (e: Exception) { org.xmlpull.v1.XmlPullParser.END_DOCUMENT }
+                    }
+                    val cleanText = sb.toString().trim()
+                    if (cleanText.isEmpty()) "This document contains no readable text." else cleanText
                 }
-                sb.toString()
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            "Error reading DOCX file: ${e.message}"
+        } catch (t: Throwable) {
+            android.util.Log.e("DocumentRenderer", "Failed to parse DOCX file", t)
+            "Unable to parse DOCX: ${t.localizedMessage ?: "Invalid file structure"}"
         }
     }
 

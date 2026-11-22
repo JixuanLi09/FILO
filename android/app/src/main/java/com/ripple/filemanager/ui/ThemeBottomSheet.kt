@@ -44,6 +44,8 @@ fun ThemeSettingsContent(
     onHueChange: (Float) -> Unit,
     onDynamicThemeChange: (Boolean) -> Unit,
     onThemeLightnessChange: (Float) -> Unit,
+    isMonochrome: Boolean = false,
+    onMonochromeChange: (Boolean) -> Unit = {},
     currentIconShape: IconShapeType,
     onIconShapeChange: (IconShapeType) -> Unit,
     fontStyle: String,
@@ -80,6 +82,34 @@ fun ThemeSettingsContent(
                     ModeButton("System", Icons.Default.Computer, currentMode == ThemeMode.SYSTEM, cornerRoundness) { onModeChange(ThemeMode.SYSTEM) }
                     ModeButton("Light", Icons.Default.LightMode, currentMode == ThemeMode.LIGHT, cornerRoundness) { onModeChange(ThemeMode.LIGHT) }
                     ModeButton("Dark", Icons.Default.DarkMode, currentMode == ThemeMode.DARK, cornerRoundness) { onModeChange(ThemeMode.DARK) }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border, com.ripple.filemanager.ui.getDynamicCornerShape(24f, cornerRoundness))
+                    .clip(com.ripple.filemanager.ui.getDynamicCornerShape(24f, cornerRoundness))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(stringResource(R.string.monochrome_black_white), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(stringResource(R.string.monochrome_black_white_subtitle), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = isMonochrome,
+                        onCheckedChange = onMonochromeChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
                 }
             }
 
