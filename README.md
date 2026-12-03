@@ -1,6 +1,6 @@
 # FILO
 
-RippleFiles is a beautifully designed, expressive file manager for Android, built with modern Kotlin and Jetpack Compose. It features a unique, customizable design language called "Skyline Ledger" that combines hard-edged geometric shapes with elegant typography and fluid micro-animations.
+FILO is a beautifully designed, expressive file manager for Android, built with modern Kotlin and Jetpack Compose. It features a unique, customizable design language called "Skyline Ledger" that combines hard-edged geometric shapes with elegant typography and fluid micro-animations.
 
 ## Features
 - **Local & Cloud Storage**: Seamlessly browse local files alongside Google Drive, Dropbox, and MEGA.
@@ -20,10 +20,14 @@ RippleFiles is a beautifully designed, expressive file manager for Android, buil
 This project requires Android SDK 35 (or 36, depending on your setup) and JDK 17+.
 
 ## Downloads
-[![Get it on Google Play](https://img.shields.io/badge/Get%20it%20on-Google%20Play-green?logo=google-play)](https://play.google.com/store/apps/details?id=com.ripple.filemanager)
+[![Get it on Google Play](https://img.shields.io/badge/Get%20it%20on-Google%20Play-green?logo=google-play)](https://play.google.com/store/apps/details?id=com.filo.filemanager)
 
 ## Screenshots
-<img width="1800" height="1619" alt="Image" src="https://github.com/user-attachments/assets/2d08549d-ed37-42c6-923e-0954af458416" />
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Rajesh2215043/FILO/main/screenshots/home.png" width="30%" alt="FILO Home" />
+  <img src="https://raw.githubusercontent.com/Rajesh2215043/FILO/main/screenshots/browse.png" width="30%" alt="FILO Browse" />
+  <img src="https://raw.githubusercontent.com/Rajesh2215043/FILO/main/screenshots/settings.png" width="30%" alt="FILO Settings" />
+</p>
 
 ```bash
 cd android
