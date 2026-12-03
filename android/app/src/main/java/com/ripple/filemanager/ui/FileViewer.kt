@@ -1,85 +1,79 @@
 package com.ripple.filemanager.ui
 
-import androidx.compose.ui.res.stringResource
-import com.ripple.filemanager.R
-
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.InsertDriveFile
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ripple.filemanager.FileItem
+import com.ripple.filemanager.R
+import com.ripple.filemanager.ui.expressive.*
+import com.ripple.filemanager.ui.theme.LocalAppFont
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.draw.clipToBounds
 import java.io.File
-import androidx.activity.compose.BackHandler
-import coil.compose.AsyncImage
-import androidx.compose.ui.graphics.Color
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileViewerScreen(fileItem: FileItem, onClose: () -> Unit, cornerRoundness: Float = 0.5f) {
-    BackHandler {
-        onClose()
-    }
+    val colors = ExpressiveTheme.colors
+    BackHandler { onClose() }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize().appGradientBackground(),
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                title = { Text(fileItem.name, maxLines = 1) },
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface
-                )
-            )
-        }
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.bg)
+            .navigationBarsPadding()
+    ) {
+        OrionTopBar(
+            title = fileItem.name,
+            subtitle = fileItem.size,
+            onBack = onClose
+        )
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             val file = File(fileItem.path)
-            val isText = listOf(".txt", ".log", ".md", ".json", ".xml", ".html", ".htm", ".csv", ".kt", ".java", ".py", ".js", ".ts", ".css", ".sh", ".yaml", ".yml", ".properties", ".conf", ".ini")
-                .any { fileItem.name.endsWith(it, ignoreCase = true) }
-            if (fileItem.name.endsWith(".pdf", ignoreCase = true)) {
-                PdfViewer(file, cornerRoundness)
-            } else if (fileItem.name.endsWith(".zip", ignoreCase = true)) {
-                ZipViewer(file)
-            } else if (isText || fileItem.type == "doc") {
-                TextViewer(file)
-            } else {
-                TextViewer(file)
+            val isText = listOf(
+                ".txt", ".log", ".md", ".json", ".xml", ".html", ".htm", ".csv",
+                ".kt", ".java", ".py", ".js", ".ts", ".css", ".sh", ".yaml", ".yml",
+                ".properties", ".conf", ".ini"
+            ).any { fileItem.name.endsWith(it, ignoreCase = true) }
+
+            when {
+                fileItem.name.endsWith(".pdf", ignoreCase = true) -> PdfViewer(file, cornerRoundness)
+                fileItem.name.endsWith(".zip", ignoreCase = true) -> ZipViewer(file)
+                isText || fileItem.type == "doc" -> TextViewer(file)
+                else -> TextViewer(file)
             }
         }
     }
@@ -87,7 +81,8 @@ fun FileViewerScreen(fileItem: FileItem, onClose: () -> Unit, cornerRoundness: F
 
 @Composable
 fun PdfViewer(file: File, cornerRoundness: Float = 0.5f) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    val colors = ExpressiveTheme.colors
     var pdfRenderer by remember { mutableStateOf<PdfRenderer?>(null) }
     var pageCount by remember { mutableIntStateOf(0) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -95,7 +90,7 @@ fun PdfViewer(file: File, cornerRoundness: Float = 0.5f) {
     var password by remember { mutableStateOf("") }
     var isDecrypting by remember { mutableStateOf(false) }
     var decryptedFile by remember { mutableStateOf<File?>(null) }
-    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(file, decryptedFile) {
         val targetFile = decryptedFile ?: file
@@ -107,7 +102,7 @@ fun PdfViewer(file: File, cornerRoundness: Float = 0.5f) {
                 pageCount = renderer.pageCount
                 needsPassword = false
                 errorMsg = null
-            } catch (e: SecurityException) {
+            } catch (_: SecurityException) {
                 needsPassword = true
             } catch (e: Exception) {
                 if (e.message?.contains("password") == true || e.message?.contains("cannot create document") == true) {
@@ -127,37 +122,68 @@ fun PdfViewer(file: File, cornerRoundness: Float = 0.5f) {
     }
 
     if (needsPassword) {
-        com.ripple.filemanager.ui.GradientAlertDialog(
-            onDismissRequest = { /* Cannot dismiss */ },
-            title = { com.ripple.filemanager.ui.MonoLabel("PASSWORD REQUIRED", color = com.ripple.filemanager.ui.theme.SkylineColors.Amber, fontSize = 14) },
+        AlertDialog(
+            onDismissRequest = { /* Cannot dismiss without unlock */ },
+            containerColor = colors.container,
+            shape = RoundedCornerShape(28.dp),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OrionTonalIcon(
+                        icon = Icons.Outlined.Lock,
+                        accent = ExpressiveColors.OrionAmber,
+                        size = 40.dp
+                    )
+                    Text(
+                        text = "Password required",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.text
+                    )
+                }
+            },
             text = {
-                Column {
-                    Text(stringResource(R.string.pdf_password_protected), color = com.ripple.filemanager.ui.theme.SkylineColors.TextPrimary)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.pdf_password_protected),
+                        fontFamily = LocalAppFont.current,
+                        color = colors.muted
+                    )
                     if (errorMsg != null) {
                         Text(
                             text = errorMsg ?: "",
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-                            style = MaterialTheme.typography.bodySmall
+                            fontFamily = LocalAppFont.current,
+                            color = ExpressiveColors.OrionRose,
+                            fontSize = 12.sp
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    androidx.compose.material3.OutlinedTextField(
+                    OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text(stringResource(R.string.password_label)) },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        label = { Text(stringResource(R.string.password_label), fontFamily = LocalAppFont.current) },
+                        visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        shape = com.ripple.filemanager.ui.getDynamicCornerShape(12f, cornerRoundness)
+                        shape = RoundedCornerShape(18.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = colors.card,
+                            unfocusedContainerColor = colors.card,
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
+                            focusedTextColor = colors.text,
+                            unfocusedTextColor = colors.text
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     )
                     if (isDecrypting) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        ExpressiveCircularLoader(size = 24.dp, strokeWidth = 2.5.dp, color = colors.accent)
                     }
                 }
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                Button(
                     onClick = {
                         isDecrypting = true
                         errorMsg = null
@@ -176,48 +202,55 @@ fun PdfViewer(file: File, cornerRoundness: Float = 0.5f) {
                             }
                         }
                     },
-                    enabled = !isDecrypting && password.isNotEmpty()
+                    enabled = !isDecrypting && password.isNotEmpty(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                 ) {
-                    Text(stringResource(R.string.unlock_action), color = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+                    Text(stringResource(R.string.unlock_action), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                 }
-            },
-            containerColor = com.ripple.filemanager.ui.theme.SkylineColors.Surface,
-            shape = com.ripple.filemanager.ui.getDynamicCornerShape(12f, cornerRoundness)
+            }
         )
     }
 
-    if (errorMsg != null && !needsPassword) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.error_opening_pdf, errorMsg!!), color = MaterialTheme.colorScheme.error)
+    when {
+        errorMsg != null && !needsPassword -> {
+            OrionEmptyState(
+                icon = Icons.Outlined.PictureAsPdf,
+                title = "Cannot open PDF",
+                body = stringResource(R.string.error_opening_pdf, errorMsg!!),
+                accent = ExpressiveColors.OrionRose
+            )
         }
-    } else if (pageCount > 0 && !needsPassword) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(pageCount) { index ->
-                PdfPageImage(pdfRenderer, index)
+        pageCount > 0 && !needsPassword -> {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(pageCount) { index ->
+                    PdfPageImage(pdfRenderer, index)
+                }
             }
         }
-    } else if (!needsPassword) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+        !needsPassword -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                ExpressiveCircularLoader(size = 40.dp, strokeWidth = 3.dp, color = colors.accent)
+            }
         }
     }
 }
 
 @Composable
 fun PdfPageImage(pdfRenderer: PdfRenderer?, pageIndex: Int) {
+    val colors = ExpressiveTheme.colors
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    
+
     LaunchedEffect(pdfRenderer, pageIndex) {
         if (pdfRenderer != null) {
             withContext(Dispatchers.IO) {
                 synchronized(pdfRenderer) {
                     try {
                         val page = pdfRenderer.openPage(pageIndex)
-                        // Scale up for better resolution (assuming standard roughly 72dpi size, multiplying by 2.5 gives readable text)
                         val w = (page.width * 2.5).toInt()
                         val h = (page.height * 2.5).toInt()
                         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -238,47 +271,73 @@ fun PdfPageImage(pdfRenderer: PdfRenderer?, pageIndex: Int) {
         Image(
             bitmap = bitmap!!.asImageBitmap(),
             contentDescription = stringResource(R.string.page_number, pageIndex + 1),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp)),
             contentScale = ContentScale.FillWidth
         )
     } else {
-        Box(modifier = Modifier.fillMaxWidth().height(400.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(modifier = Modifier.size(32.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(360.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.container),
+            contentAlignment = Alignment.Center
+        ) {
+            ExpressiveCircularLoader(size = 30.dp, strokeWidth = 2.5.dp, color = colors.accent)
         }
     }
 }
 
 @Composable
 fun TextViewer(file: File) {
-    var textContent by remember { mutableStateOf("Loading...") }
-    
+    val colors = ExpressiveTheme.colors
+    var textContent by remember { mutableStateOf("Loading…") }
+
     LaunchedEffect(file) {
         withContext(Dispatchers.IO) {
             try {
                 val inputStream = file.inputStream()
-                val buffer = ByteArray(2 * 1024 * 1024) // up to 2MB
+                val buffer = ByteArray(2 * 1024 * 1024)
                 val bytesRead = inputStream.read(buffer)
                 val text = if (bytesRead > 0) String(buffer, 0, bytesRead) else ""
-                textContent = if (file.length() > 2 * 1024 * 1024) "$text\n\n... [File truncated at 2MB]" else text
+                textContent = if (file.length() > 2 * 1024 * 1024) "$text\n\n… [File truncated at 2MB]" else text
                 inputStream.close()
             } catch (e: Exception) {
                 textContent = "Error reading file: ${e.message}"
             }
         }
     }
-    
-    SelectionContainer {
-        Text(
-            text = textContent,
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.container)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(22.dp))
+    ) {
+        SelectionContainer {
+            Text(
+                text = textContent,
+                fontFamily = LocalAppFont.current,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = colors.text,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp)
+            )
+        }
     }
 }
 
 @Composable
 fun ZipViewer(file: File) {
+    val colors = ExpressiveTheme.colors
+    val context = LocalContext.current
     var entries by remember { mutableStateOf<List<java.util.zip.ZipEntry>>(emptyList()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(true) }
@@ -298,28 +357,61 @@ fun ZipViewer(file: File) {
         }
     }
 
-    if (isLoading) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+    when {
+        isLoading -> OrionListSkeleton(rows = 6)
+        errorMsg != null -> {
+            OrionEmptyState(
+                icon = Icons.Outlined.FolderZip,
+                title = "Unable to inspect archive",
+                body = stringResource(R.string.error_opening_zip, errorMsg!!),
+                accent = ExpressiveColors.OrionRose
+            )
         }
-    } else if (errorMsg != null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.error_opening_zip, errorMsg!!), color = MaterialTheme.colorScheme.error)
-        }
-    } else {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(entries) { entry ->
-                ListItem(
-                    headlineContent = { Text(entry.name, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                    supportingContent = { 
-                        val sizeStr = if (entry.size > 0) "Size: $entry.size bytes" else "Unknown size"
-                        Text(sizeStr) 
-                    },
-                    leadingContent = {
-                        Icon(Icons.Default.InsertDriveFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        else -> {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
+                itemsIndexed(entries) { index, entry ->
+                    val shape = orionSegmentedShape(index, entries.size, outerRadius = 18.dp, innerRadius = 6.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(colors.container)
+                            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 0.6f), shape)
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OrionTonalIcon(
+                            icon = Icons.AutoMirrored.Outlined.InsertDriveFile,
+                            accent = ExpressiveColors.OrionPurple,
+                            size = 36.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entry.name,
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.text,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val sizeStr = if (entry.size > 0) Formatter.formatFileSize(context, entry.size) else "Unknown size"
+                            Text(
+                                text = sizeStr,
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 11.5.sp,
+                                color = colors.muted
+                            )
+                        }
                     }
-                )
-                HorizontalDivider()
+                }
             }
         }
     }

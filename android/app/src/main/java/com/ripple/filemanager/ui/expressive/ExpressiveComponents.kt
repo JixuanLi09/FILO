@@ -13,14 +13,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.sync.withPermit
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -34,7 +32,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-import com.ripple.filemanager.ui.theme.OutfitFontFamily
 import com.ripple.filemanager.ui.theme.LocalAppFont
 import com.ripple.filemanager.FileItem
 
@@ -50,8 +47,8 @@ fun SectionTitle(
 ) {
     Text(
         text = title,
-        fontSize = 22.sp,
-        fontWeight = FontWeight.Normal,
+        fontSize = 21.sp,
+        fontWeight = FontWeight.Medium,
         fontFamily = LocalAppFont.current,
         color = color,
         modifier = modifier
@@ -63,19 +60,13 @@ val LocalCornerRoundness = compositionLocalOf { 0.5f }
 @Composable
 fun SectionContainer(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = (34f * (LocalCornerRoundness.current * 2).coerceIn(0f, 2f)).dp,
+    cornerRadius: Dp = (28f * (LocalCornerRoundness.current * 2).coerceIn(0f, 2f)).dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = ExpressiveTheme.colors
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(
-                8.dp,
-                RoundedCornerShape(cornerRadius),
-                ambientColor = colors.bg,
-                spotColor = colors.shadow
-            )
             .clip(RoundedCornerShape(cornerRadius))
             .background(colors.container)
             .border(
@@ -83,7 +74,7 @@ fun SectionContainer(
                 colors.line.copy(alpha = colors.lineAlpha),
                 RoundedCornerShape(cornerRadius)
             )
-            .padding(12.dp),
+            .padding(14.dp),
         content = content
     )
 }
@@ -91,7 +82,7 @@ fun SectionContainer(
 @Composable
 fun InnerCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = (26f * (LocalCornerRoundness.current * 2).coerceIn(0f, 2f)).dp,
+    cornerRadius: Dp = (22f * (LocalCornerRoundness.current * 2).coerceIn(0f, 2f)).dp,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -101,25 +92,20 @@ fun InnerCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(cornerRadius))
             .background(colors.card)
+            .border(
+                1.dp,
+                colors.line.copy(alpha = colors.lineAlpha * 0.8f),
+                RoundedCornerShape(cornerRadius)
+            )
             .padding(contentPadding),
         content = content
     )
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// HEADERS
+// HEADERS (Refined to Orion Store proportion & surface language)
 // ═══════════════════════════════════════════════════════════════════════
 
-/**
- * Shared Expressive Screen Header used across Home, Browse, Cloud, Send, Bin, Settings, and About.
- * Features:
- * - Status-bar aware padding
- * - Left: 46dp 8-lobed cookie icon button (hamburger menu or back arrow)
- * - Center: Large expressive title (~42sp base, Outfit ExtraLight 200, letterSpacing -0.6sp) with adaptive font sizing (prevents truncation on long titles like "Send & Receive")
- *           + 15sp subtitle (Outfit Light 300) underneath
- * - Right: 46dp 8-lobed cookie icon button (trash or action) or custom action slot
- * - Optional 56dp search bar pill with AI sparkle button (38dp)
- */
 @Composable
 fun ExpressiveScreenHeader(
     title: String,
@@ -130,9 +116,9 @@ fun ExpressiveScreenHeader(
     leftIcon: ImageVector = Icons.Default.Menu,
     onLeftClick: () -> Unit = {},
     leftDescription: String = "Open menu",
-    rightIcon: ImageVector? = Icons.Outlined.Delete,
+    rightIcon: ImageVector? = null,
     onRightClick: () -> Unit = {},
-    rightDescription: String = "Open trash",
+    rightDescription: String = "",
     rightAction: (@Composable () -> Unit)? = null,
     showSearch: Boolean = false,
     query: String = "",
@@ -143,15 +129,13 @@ fun ExpressiveScreenHeader(
     val colors = ExpressiveTheme.colors
     val titleFontSize = when {
         rightAction != null -> when {
-            title.length > 14 -> 17.sp
-            title.length > 10 -> 19.sp
-            title.length > 7 -> 21.sp
-            else -> 23.sp
+            title.length > 14 -> 18.sp
+            title.length > 10 -> 20.sp
+            else -> 22.sp
         }
-        title.length > 16 -> 24.sp
-        title.length > 12 -> 28.sp
-        title.length > 8 -> 32.sp
-        else -> 36.sp
+        title.length > 16 -> 22.sp
+        title.length > 12 -> 24.sp
+        else -> 26.sp
     }
 
     Column(
@@ -159,60 +143,61 @@ fun ExpressiveScreenHeader(
             .fillMaxWidth()
             .statusBarsPadding()
     ) {
-        // Top row: Left cookie, Centered Title + Subtitle, Right cookie / actions
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            CookieIconButton(
-                onClick = onLeftClick,
-                icon = leftIcon,
-                bgColor = colors.card,
-                description = leftDescription,
-                iconTint = colors.text,
-                size = if (rightAction != null) 40.dp else 46.dp,
-                lobes = 8
-            )
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .orionSpringClick(CircleShape, onClick = onLeftClick)
+                    .background(colors.card, CircleShape)
+                    .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = leftIcon,
+                    contentDescription = leftDescription,
+                    tint = colors.text,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
 
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.Start
             ) {
                 Text(
                     text = title,
                     fontSize = titleFontSize,
-                    fontWeight = if (rightAction != null) FontWeight.Normal else FontWeight.ExtraLight,
+                    fontWeight = FontWeight.SemiBold,
                     fontFamily = LocalAppFont.current,
                     color = colors.text,
-                    letterSpacing = if (rightAction != null) (-0.4).sp else (-0.6).sp,
+                    letterSpacing = (-0.3).sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (subtitle.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(1.dp))
                     if (onSubtitleClick != null) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable(onClick = onSubtitleClick)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .padding(vertical = 2.dp)
                         ) {
                             Text(
                                 text = subtitle,
-                                fontSize = if (rightAction != null) 12.sp else 14.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Normal,
                                 fontFamily = LocalAppFont.current,
                                 color = colors.muted,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (subtitleChevron) {
                                 Spacer(modifier = Modifier.width(2.dp))
@@ -220,20 +205,19 @@ fun ExpressiveScreenHeader(
                                     imageVector = Icons.Default.ArrowDropDown,
                                     contentDescription = "Switch storage",
                                     tint = colors.muted,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     } else {
                         Text(
                             text = subtitle,
-                            fontSize = if (rightAction != null) 12.sp else 14.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Normal,
                             fontFamily = LocalAppFont.current,
                             color = colors.muted,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -242,31 +226,33 @@ fun ExpressiveScreenHeader(
             if (rightAction != null) {
                 rightAction()
             } else if (rightIcon != null) {
-                CookieIconButton(
-                    onClick = onRightClick,
-                    icon = rightIcon,
-                    bgColor = colors.card,
-                    description = rightDescription,
-                    iconTint = colors.text,
-                    size = 46.dp,
-                    lobes = 8
-                )
-            } else {
-                Spacer(modifier = Modifier.size(46.dp))
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .orionSpringClick(CircleShape, onClick = onRightClick)
+                        .background(colors.card, CircleShape)
+                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = rightIcon,
+                        contentDescription = rightDescription,
+                        tint = colors.text,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
 
         if (showSearch) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 56dp Search Pill with AI search sparkle cookie
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(colors.insetCard)
-                    .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(28.dp))
+                    .height(52.dp)
+                    .clip(CircleShape)
+                    .background(colors.card)
+                    .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape)
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -275,7 +261,7 @@ fun ExpressiveScreenHeader(
                     imageVector = Icons.Outlined.Search,
                     contentDescription = null,
                     tint = colors.muted,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
 
@@ -284,7 +270,7 @@ fun ExpressiveScreenHeader(
                     onValueChange = onQueryChange,
                     modifier = Modifier.weight(1f),
                     textStyle = TextStyle(
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         color = colors.text,
                         fontWeight = FontWeight.Normal,
                         fontFamily = LocalAppFont.current
@@ -295,10 +281,12 @@ fun ExpressiveScreenHeader(
                         if (query.isEmpty()) {
                             Text(
                                 text = searchPlaceholder,
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Normal,
                                 fontFamily = LocalAppFont.current,
-                                color = colors.muted.copy(alpha = 0.7f)
+                                color = colors.muted.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         innerTextField()
@@ -306,15 +294,20 @@ fun ExpressiveScreenHeader(
                 )
 
                 if (onAiSearchClick != null) {
-                    CookieIconButton(
-                        onClick = onAiSearchClick,
-                        icon = Icons.Default.AutoAwesome,
-                        bgColor = colors.card,
-                        description = "AI Search / Organise",
-                        iconTint = colors.text,
-                        size = 38.dp,
-                        lobes = 8
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .orionSpringClick(OrionShapes.Cookie9Shape, onClick = onAiSearchClick)
+                            .background(colors.insetCard, OrionShapes.Cookie9Shape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = "AI Search / Organise",
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -329,14 +322,13 @@ fun ExpressiveHeader(
     leftAction: (@Composable () -> Unit)? = null,
     rightAction: (@Composable () -> Unit)? = null
 ) {
-    val colors = ExpressiveTheme.colors
     ExpressiveScreenHeader(
         title = title,
         subtitle = subtitle,
         modifier = modifier,
         leftIcon = Icons.Default.Menu,
         rightAction = rightAction,
-        rightIcon = if (rightAction == null) Icons.Outlined.Delete else null,
+        rightIcon = null,
         showSearch = false
     )
 }
@@ -349,24 +341,12 @@ fun PageHeader(
     subtitle: String = "",
     actions: (@Composable RowScope.() -> Unit)? = null
 ) {
-    ExpressiveScreenHeader(
+    OrionTopBar(
         title = title,
         subtitle = subtitle,
-        modifier = modifier.padding(horizontal = 12.dp),
-        leftIcon = Icons.AutoMirrored.Filled.ArrowBack,
-        onLeftClick = onBack,
-        leftDescription = "Back",
-        rightIcon = null,
-        rightAction = if (actions != null) {
-            {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = actions
-                )
-            }
-        } else null,
-        showSearch = false
+        onBack = onBack,
+        modifier = modifier,
+        actions = actions ?: {}
     )
 }
 
@@ -382,14 +362,15 @@ fun ExpressiveSwitch(
     enabled: Boolean = true
 ) {
     val colors = ExpressiveTheme.colors
+    val reduced = LocalReducedMotion.current
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 24.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        animationSpec = if (reduced) snap() else spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "switch_knob"
     )
     val trackColor by animateColorAsState(
         targetValue = if (checked) colors.accent else colors.insetCard,
-        animationSpec = tween(200),
+        animationSpec = if (reduced) snap() else tween(180),
         label = "switch_track"
     )
     val knobColor = if (checked) colors.ink else colors.muted
@@ -398,9 +379,12 @@ fun ExpressiveSwitch(
         modifier = modifier
             .width(58.dp)
             .height(34.dp)
-            .alpha(if (enabled) 1f else 0.45f)
-            .clip(RoundedCornerShape(17.dp))
-            .background(trackColor)
+            .clip(CircleShape)
+            .background(trackColor.copy(alpha = if (enabled) 1f else 0.45f))
+            .then(
+                if (!checked) Modifier.border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 1.6f), CircleShape)
+                else Modifier
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -464,7 +448,7 @@ fun ExpressiveSlider(
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// EXPRESSIVE CHIP
+// EXPRESSIVE CHIP (Aligned with OrionChoicePill)
 // ═══════════════════════════════════════════════════════════════════════
 
 @Composable
@@ -474,27 +458,45 @@ fun ExpressiveChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    iconSize: androidx.compose.ui.unit.Dp = 20.dp,
-    iconSpacing: androidx.compose.ui.unit.Dp = 8.dp
+    iconSize: Dp = 18.dp,
+    iconSpacing: Dp = 7.dp
 ) {
     val colors = ExpressiveTheme.colors
-    val bgColor = if (selected) colors.accent else colors.card
-    val textColor = if (selected) colors.ink else colors.text
-
+    val reduced = LocalReducedMotion.current
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) colors.accent else colors.card,
+        animationSpec = if (reduced) snap() else ExpressiveMotion.ColorTween,
+        label = "chip_bg"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) colors.ink else colors.text,
+        animationSpec = if (reduced) snap() else ExpressiveMotion.ColorTween,
+        label = "chip_fg"
+    )
+    val corner by animateDpAsState(
+        targetValue = if (selected) 14.dp else 20.dp,
+        animationSpec = if (reduced) snap() else ExpressiveMotion.DpSpringSpec,
+        label = "chip_corner"
+    )
+    val shape = RoundedCornerShape(corner)
     val interactionSource = remember { MutableInteractionSource() }
 
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(40.dp)
             .pressScale(pressedScale = 0.95f, interactionSource = interactionSource)
-            .clip(RoundedCornerShape(19.dp))
+            .clip(shape)
             .background(bgColor)
+            .then(
+                if (!selected) Modifier.border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape)
+                else Modifier
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -509,11 +511,12 @@ fun ExpressiveChip(
         }
         Text(
             text = label,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 13.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             fontFamily = LocalAppFont.current,
             color = textColor,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -526,6 +529,9 @@ fun ExpressiveChip(
 fun ExpressiveSheetContent(
     title: String,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    accent: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = ExpressiveTheme.colors
@@ -533,26 +539,36 @@ fun ExpressiveSheetContent(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.container)
+            .navigationBarsPadding()
             .padding(bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .padding(top = 10.dp, bottom = 8.dp)
-                .width(40.dp)
+                .padding(top = 12.dp, bottom = 8.dp)
+                .width(38.dp)
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(colors.muted.copy(alpha = 0.4f))
+                .clip(CircleShape)
+                .background(colors.muted.copy(alpha = 0.38f))
         )
-        Text(
-            text = title,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Medium,
-            fontFamily = LocalAppFont.current,
-            color = colors.text,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-        )
-        Spacer(modifier = Modifier.height(4.dp))
+        if (icon != null || !subtitle.isNullOrEmpty()) {
+            OrionSheetTitle(
+                title = title,
+                subtitle = subtitle,
+                icon = icon,
+                accent = accent
+            )
+        } else {
+            Text(
+                text = title,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = LocalAppFont.current,
+                color = colors.text,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
         content()
     }
 }
@@ -564,32 +580,28 @@ fun formatFileSize(bytes: Long): String {
     return String.format(java.util.Locale.US, "%.1f %s", bytes / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
 }
 
-// ---- Folder meta (item count + size) --------------------------------------
-// The size of a folder requires walking its files on disk. That used to run
-// directly inside composition (main thread) for every visible folder on every
-// recomposition, which made Browse/Home stall. It now runs once per folder on
-// a background thread, is cached, and is limited to a few concurrent walks.
-private val folderMetaCache = android.util.LruCache<String, String>(1024)
-private val folderMetaPermits = kotlinx.coroutines.sync.Semaphore(3)
+private val folderMetaCache = android.util.LruCache<String, String>(2048)
+private val folderMetaPermits = kotlinx.coroutines.sync.Semaphore(6)
 
 private fun quickFolderMeta(file: FileItem): String {
-    if (file.size.contains("file") && file.size.contains("·")) return file.size
+    if (file.size.contains("file") || file.size.contains("item")) return file.size
     val count = file.folderItemCount
     return if (count != null) {
-        if (count == 1) "1 file" else "$count files"
+        if (count == 1) "1 item" else "$count items"
     } else if (file.size.isNotEmpty() && !file.size.equals("folder", true)) {
         file.size
-    } else "0 files"
+    } else "Folder"
 }
 
-@androidx.compose.runtime.Composable
+@Composable
 fun rememberFolderMeta(file: FileItem): String {
     val key = "${file.path}|${file.lastModified}|${file.sizeBytes}|${file.folderItemCount}|${file.size}"
-    val state = androidx.compose.runtime.produceState(
-        initialValue = folderMetaCache.get(key) ?: quickFolderMeta(file),
+    val cached = folderMetaCache.get(key)
+    val state = produceState(
+        initialValue = cached ?: quickFolderMeta(file),
         key
     ) {
-        if (folderMetaCache.get(key) == null) {
+        if (cached == null) {
             val computed = folderMetaPermits.withPermit {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     formatFolderMeta(file)
@@ -603,33 +615,52 @@ fun rememberFolderMeta(file: FileItem): String {
 }
 
 fun formatFolderMeta(file: FileItem): String {
-    if (file.size.contains("file") && file.size.contains("·")) return file.size
+    if (file.size.contains("file") || file.size.contains("item")) return file.size
     val count = file.folderItemCount ?: try {
-        val f = java.io.File(file.path)
-        if (f.exists() && f.isDirectory) f.listFiles()?.count { !it.name.startsWith(".") } ?: 0 else null
-    } catch (e: Exception) { null }
-
-    val sizeBytes = if (file.sizeBytes > 0) file.sizeBytes else try {
-        val f = java.io.File(file.path)
-        if (f.exists() && f.isDirectory) {
-            var sum = 0L
-            f.walkTopDown().onEnter { !it.isHidden && it.name != "Android" }.filter { it.isFile }.take(5000).forEach { sum += it.length() }
-            sum
-        } else 0L
-    } catch (e: Exception) { 0L }
+        val path = java.nio.file.Paths.get(file.path)
+        if (java.nio.file.Files.isDirectory(path)) {
+            var directCount = 0
+            java.nio.file.Files.newDirectoryStream(path).use { stream ->
+                for (entry in stream) {
+                    val name = entry.fileName?.toString()
+                    if (name != null && !name.startsWith(".")) {
+                        directCount++
+                    }
+                }
+            }
+            directCount
+        } else null
+    } catch (_: Exception) {
+        try {
+            val f = java.io.File(file.path)
+            if (f.exists() && f.isDirectory) f.list()?.count { !it.startsWith(".") } ?: 0 else null
+        } catch (_: Exception) { null }
+    }
 
     val countStr = if (count != null) {
-        if (count == 1) "1 file" else "$count files"
-    } else if (file.size.isNotEmpty() && !file.size.equals("folder", true)) file.size else "0 files"
+        when (count) {
+            0 -> "Empty"
+            1 -> "1 item"
+            else -> "$count items"
+        }
+    } else if (file.size.isNotEmpty() && !file.size.equals("folder", true)) file.size else "Folder"
 
-    val sizeStr = formatFileSize(sizeBytes)
-    return "$countStr · $sizeStr"
+    return if (file.sizeBytes > 0L) {
+        "$countStr · ${formatFileSize(file.sizeBytes)}"
+    } else {
+        countStr
+    }
+}
+
+private val cachedDateFormatter = object : ThreadLocal<java.text.SimpleDateFormat>() {
+    override fun initialValue(): java.text.SimpleDateFormat {
+        return java.text.SimpleDateFormat("MMM d, yyyy · hh:mm a", java.util.Locale.getDefault())
+    }
 }
 
 fun formatFileDateTime(file: FileItem): String {
     if (file.lastModified > 0) {
-        val sdf = java.text.SimpleDateFormat("MMM d, yyyy · hh:mm a", java.util.Locale.getDefault())
-        return sdf.format(java.util.Date(file.lastModified))
+        return cachedDateFormatter.get()?.format(java.util.Date(file.lastModified)) ?: file.changed
     }
     return file.changed
 }
@@ -644,4 +675,3 @@ fun formatFileMeta(file: FileItem): String {
         sizeStr.ifEmpty { dateTime }
     }
 }
-

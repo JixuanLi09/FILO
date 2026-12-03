@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Ripple Files · 파일 관리자</string>
-    <string name="launcher_name">Ripple Files\n파일 관리자</string>
+    <string name="app_name">Filo</string>
+    <string name="launcher_name">Filo</string>
     <string name="cancel">취소</string>
     <string name="back">뒤로</string>
     <string name="select_all">모두 선택</string>
@@ -121,7 +121,7 @@
     <string name="scanning_progress">스캔 중…</string>
     <string name="path_label">경로</string>
     <string name="downloading_file">파일 다운로드 중…</string>
-    <string name="app_name_title">Ripple Files</string>
+    <string name="app_name_title">Filo</string>
     <string name="app_subtitle">빠르고 현대적이며 안전한 파일 관리자</string>
     <string name="create_action">생성</string>
     <string name="device_storage_label">기기 저장소</string>
@@ -218,7 +218,7 @@
     <string name="grid_columns_value">%1$d 열</string>
     <string name="bin_retention_title">휴지통 파일 보관 기간</string>
     <string name="bin_retention_desc">선택한 기간이 지난 파일은 영구적으로 삭제됩니다</string>
-    <string name="app_name_brand">Ripple Files</string>
+    <string name="app_name_brand">Filo</string>
     <string name="app_tagline">현대적이고 직관적인 파일 매니저</string>
     <string name="developer_name">Gokul K</string>
     <string name="developer_email">gokul@ripplefiles.app</string>
@@ -234,7 +234,7 @@
     <string name="developer_label">개발자</string>
     <string name="lead_developer_title">수석 개발자 겸 디자이너</string>
     <string name="made_with_love">깔끔하고 편리한 소프트웨어를 위해 제작되었습니다.</string>
-    <string name="copyright_notice">© 2026 Ripple Files. 모든 권리 보유.</string>
+    <string name="copyright_notice">© 2026 Filo. 모든 권리 보유.</string>
     <string name="paste_here">여기에 붙여넣기</string>
     <string name="status_and_filename">%1$s %2$s</string>
     <string name="into_target">→ %1$s</string>

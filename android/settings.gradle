@@ -15,5 +15,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SiftFileManager"
+rootProject.name = "Filo"
 include ":app"

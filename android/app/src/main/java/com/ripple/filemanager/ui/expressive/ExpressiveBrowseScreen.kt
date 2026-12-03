@@ -1,7 +1,9 @@
 package com.ripple.filemanager.ui.expressive
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Environment
-import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,30 +16,37 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.automirrored.outlined.Launch
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ripple.filemanager.AppAction
@@ -45,35 +54,24 @@ import com.ripple.filemanager.AppState
 import com.ripple.filemanager.FileItem
 import com.ripple.filemanager.R
 import com.ripple.filemanager.SortMode
-
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.filled.ArrowDropDown
-import com.ripple.filemanager.ui.theme.LocalAppFont
 import com.ripple.filemanager.ui.getFolderAccent
-import kotlinx.coroutines.launch
+import com.ripple.filemanager.ui.theme.LocalAppFont
 import java.io.File
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.ui.platform.LocalContext
 
-/**
- * Expressive Browse Screen:
- * - Centered header
- * - Breadcrumb (current segment as accent pill)
- * - Chips row (Sort -> sheet, Filter, List/Grid toggle)
- * - SectionContainer with list rows or grid cards
- * - Folder cards keep per-folder colour + item-count pill
- */
 sealed class BrowseStoragePage {
     data class Storage(val item: ConnectedStorageItem) : BrowseStoragePage()
     object ConnectPrompt : BrowseStoragePage()
 }
 
+/**
+ * Orion-styled Browse Screen:
+ * - OrionSearchHeader (or OrionTopBar on ConnectPrompt)
+ * - Active Storage switcher pill + item count bar
+ * - Scrollable OrionChoicePill breadcrumbs
+ * - Filter / Sort / Trash / View-toggle controls strip
+ * - HorizontalPager across Internal / SD / Cloud / ConnectPrompt
+ * - Segmented list rows & 24dp media/folder grid cards with contentType + key
+ */
 @Composable
 fun ExpressiveBrowseScreen(
     state: AppState,
@@ -95,23 +93,47 @@ fun ExpressiveBrowseScreen(
     modifier: Modifier = Modifier
 ) {
     SideEffect {
-        com.ripple.filemanager.ui.TabSwitchLatencyTracker.onBrowseCompose(state.location, state.files.size, state.isLoading)
+        com.ripple.filemanager.ui.TabSwitchLatencyTracker.onBrowseCompose(
+            state.location,
+            state.files.size,
+            state.isLoading
+        )
     }
+
     val colors = ExpressiveTheme.colors
-    val coroutineScope = rememberCoroutineScope()
     var showSortSheet by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showStorageSheet by remember { mutableStateOf(false) }
 
-    val rootPath = Environment.getExternalStorageDirectory().absolutePath
+    val rootPath = remember { Environment.getExternalStorageDirectory().absolutePath }
 
-    // 1. All connected storages
-    val connectedStorages = remember(state) { getConnectedStorages(state) }
+    // Narrow remember keys so AppState mutations like selection or scroll don't rebuild storage list
+    val connectedStorages = remember(
+        state.storageFreeGb,
+        state.storageTotalGb,
+        state.sdCardPath,
+        state.sdCardStorageFreeGb,
+        state.sdCardStorageTotalGb,
+        state.isGoogleDriveAuthenticated,
+        state.googleDriveAccountEmail,
+        state.driveStorageTotalBytes,
+        state.driveStorageFreeBytes,
+        state.isMegaAuthenticated,
+        state.megaAccountEmail,
+        state.isDropboxAuthenticated,
+        state.dropboxAccountEmail,
+        state.smbState.savedConnections,
+        state.ftpState.savedConnections,
+        state.sftpState.savedConnections,
+        state.webDavState.savedConnections
+    ) {
+        getConnectedStorages(state)
+    }
+
     val hasCloudStorages = remember(connectedStorages) {
         connectedStorages.any { it.id != "internal" && it.id != "sd" }
     }
 
-    // 2. Ordered list of pages: Internal -> SD -> Cloud/Network -> ConnectPrompt (when no cloud connected)
     val pages = remember(connectedStorages, hasCloudStorages) {
         val list = connectedStorages.map { BrowseStoragePage.Storage(it) }.toMutableList<BrowseStoragePage>()
         if (!hasCloudStorages) {
@@ -120,7 +142,6 @@ fun ExpressiveBrowseScreen(
         list
     }
 
-    // 3. Current active storage ID based on state.location
     val currentStorageId = remember(state.location, state.sdCardPath) {
         com.ripple.filemanager.getStorageIdForLocation(state.location, state.sdCardPath)
     }
@@ -139,7 +160,6 @@ fun ExpressiveBrowseScreen(
         connectedStorages.find { it.id == currentStorageId } ?: connectedStorages.firstOrNull()
     }
 
-    // 4. Sync pager with currentStorageId (from dropdown / external navigation)
     LaunchedEffect(currentStorageId) {
         val targetIndex = pages.indexOfFirst { it is BrowseStoragePage.Storage && it.item.id == currentStorageId }
         if (targetIndex >= 0 && targetIndex != pagerState.currentPage && !pagerState.isScrollInProgress) {
@@ -147,17 +167,13 @@ fun ExpressiveBrowseScreen(
         }
     }
 
-    // 5. Sync currentStorageId with pager swipe
-    LaunchedEffect(pagerState.currentPage) {
-        val page = pages.getOrNull(pagerState.currentPage)
-        if (page is BrowseStoragePage.Storage) {
-            if (page.item.id != currentStorageId) {
-                onAction(AppAction.SwitchToStorage(page.item.id, page.item.location))
-            }
+    LaunchedEffect(pagerState.settledPage) {
+        val page = pages.getOrNull(pagerState.settledPage)
+        if (page is BrowseStoragePage.Storage && page.item.id != currentStorageId) {
+            onAction(AppAction.SwitchToStorage(page.item.id, page.item.location))
         }
     }
 
-    // 6. Root detection and Back navigation
     val currentPageObj = pages.getOrNull(pagerState.currentPage)
     val isAtRoot = remember(state.location, currentStorageId, state.sdCardPath, state.driveFolderStack, currentPageObj) {
         when (currentPageObj) {
@@ -181,7 +197,7 @@ fun ExpressiveBrowseScreen(
 
     fun navigateUp() {
         if (state.location.startsWith("/")) {
-            val parent = java.io.File(state.location).parent
+            val parent = File(state.location).parent
             val minRoot = if (currentStorageId == "sd" && state.sdCardPath != null) state.sdCardPath!! else rootPath
             if (parent != null && parent.length >= minRoot.length) {
                 onAction(AppAction.SetLocation(parent))
@@ -195,7 +211,7 @@ fun ExpressiveBrowseScreen(
         }
     }
 
-    BackHandler(enabled = true) {
+    BackHandler(enabled = !state.isSelectionMode && state.selectedFiles.isEmpty()) {
         if (!isAtRoot) {
             navigateUp()
         } else {
@@ -203,7 +219,6 @@ fun ExpressiveBrowseScreen(
         }
     }
 
-    // Header Subtitle: active storage name with chevron
     val headerSubtitle = when (currentPageObj) {
         is BrowseStoragePage.ConnectPrompt -> "Connect storage"
         is BrowseStoragePage.Storage -> currentPageObj.item.name
@@ -216,62 +231,126 @@ fun ExpressiveBrowseScreen(
         else -> activeStorageItem?.location ?: rootPath
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
-    ) {
-        // 1. Expressive Screen Header with storage switcher subtitle
-        ExpressiveScreenHeader(
-            title = stringResource(R.string.nav_browse),
-            subtitle = headerSubtitle,
-            onSubtitleClick = { showStorageSheet = true },
-            subtitleChevron = true,
-            leftIcon = if (isAtRoot) Icons.Default.Menu else Icons.AutoMirrored.Filled.ArrowBack,
-            onLeftClick = if (isAtRoot) onMenuClick else { { navigateUp() } },
-            leftDescription = if (isAtRoot) "Open menu" else "Back",
-            rightIcon = Icons.Outlined.Delete,
-            onRightClick = onTrashClick,
-            rightDescription = "Open trash",
-            showSearch = currentPageObj !is BrowseStoragePage.ConnectPrompt,
-            query = state.query,
-            onQueryChange = { onAction(AppAction.SetQuery(it)) },
-            searchPlaceholder = stringResource(R.string.search_files_hint),
-            onAiSearchClick = onOrganiseClick
-        )
-
-
-        // 3. Breadcrumbs (independent horizontal scroll, placed above pager to avoid conflict)
-        if (currentPageObj !is BrowseStoragePage.ConnectPrompt) {
-            BrowseBreadcrumbs(
-                currentLocation = state.location,
-                rootPath = currentStorageRoot,
-                driveFolderStack = state.driveFolderStack,
-                currentFolderName = state.currentFolderName,
-                storageName = activeStorageItem?.name ?: "Storage",
-                onNavigate = { onAction(AppAction.SetLocation(it)) }
+    Column(modifier = modifier.fillMaxSize()) {
+        // 1. Header
+        if (currentPageObj is BrowseStoragePage.ConnectPrompt) {
+            OrionTopBar(
+                title = stringResource(R.string.nav_browse),
+                subtitle = headerSubtitle,
+                onSubtitleClick = { showStorageSheet = true },
+                onBack = { onAction(AppAction.SetLocation("home")) },
+                actions = {
+                    OrionSettingsAndTrashActions(
+                        onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
+                        onTrashClick = onTrashClick,
+                        trashBadgeCount = state.trashFiles.size
+                    )
+                }
             )
+        } else {
+            OrionSearchHeader(
+                query = state.query,
+                onQueryChange = { onAction(AppAction.SetQuery(it)) },
+                placeholder = stringResource(R.string.search_files_hint),
+                leadingIcon = if (isAtRoot) Icons.Outlined.Folder else Icons.AutoMirrored.Filled.ArrowBack,
+                onLeadingClick = if (isAtRoot) onMenuClick else { { navigateUp() } },
+                onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
+                onMenuClick = onMenuClick,
+                trailingPillIcon = Icons.Default.AutoAwesome,
+                trailingPillTint = ExpressiveTokens.OrionAmber,
+                onTrailingPillClick = onOrganiseClick,
+                onTrashClick = onTrashClick,
+                trashBadgeCount = state.trashFiles.size
+            )
+        }
+
+        // 2. Storage Switcher + Controls Bar
+        if (currentPageObj !is BrowseStoragePage.ConnectPrompt) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.container)
+                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape)
+                        .clickable { showStorageSheet = true }
+                        .padding(start = 12.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = activeStorageItem?.icon ?: Icons.Outlined.Smartphone,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = headerSubtitle,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = "Switch storage",
+                        tint = colors.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Text(
+                    text = "${state.files.size} items",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 12.sp,
+                    color = colors.muted
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 3. Breadcrumbs
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                BrowseBreadcrumbs(
+                    currentLocation = state.location,
+                    rootPath = currentStorageRoot,
+                    driveFolderStack = state.driveFolderStack,
+                    currentFolderName = state.currentFolderName,
+                    storageName = activeStorageItem?.name ?: "Storage",
+                    onNavigate = { onAction(AppAction.SetLocation(it)) }
+                )
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 4. Controls row: Sort, Filter, List/Grid toggle
+            // 4. Orion Filter & Sort Strip
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ExpressiveChip(
+                OrionChoicePill(
+                    selected = state.sortMode != SortMode.ALPHABETICAL,
                     label = when (state.sortMode) {
                         SortMode.ALPHABETICAL -> stringResource(R.string.sort_name)
                         SortMode.DATE -> stringResource(R.string.sort_date_modified)
                         SortMode.SIZE -> stringResource(R.string.sort_size_label)
                     },
-                    selected = state.sortMode != SortMode.ALPHABETICAL,
-                    icon = Icons.Outlined.Sort,
+                    icon = Icons.AutoMirrored.Outlined.Sort,
                     onClick = { showSortSheet = true }
                 )
 
-                ExpressiveChip(
+                OrionChoicePill(
+                    selected = state.filter != "all",
                     label = if (state.filter != "all") {
                         when (state.filter) {
                             "image", "images" -> stringResource(R.string.cat_images)
@@ -283,35 +362,23 @@ fun ExpressiveBrowseScreen(
                             else -> state.filter.replaceFirstChar { it.uppercase() }
                         }
                     } else stringResource(R.string.filter_label),
-                    selected = state.filter != "all",
                     icon = Icons.Outlined.FilterList,
                     onClick = { showFilterSheet = true }
                 )
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                IconButton(
-                    onClick = { onAction(AppAction.ToggleViewMode) },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(colors.card)
-                ) {
-                    Icon(
-                        imageVector = if (state.isListMode) Icons.Default.GridView else Icons.Default.ViewList,
-                        contentDescription = "Toggle view",
-                        tint = colors.text,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                OrionFilterIconButton(
+                    icon = if (state.isListMode) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
+                    contentDescription = "Toggle view",
+                    onClick = { onAction(AppAction.ToggleViewMode) }
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
-        } else {
-            Spacer(modifier = Modifier.height(8.dp))
         }
 
-        // 5. HorizontalPager for swiping between storages
+        // 5. Storage Pager
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
@@ -334,84 +401,63 @@ fun ExpressiveBrowseScreen(
                 }
                 is BrowseStoragePage.Storage -> {
                     val isActivePage = page.item.id == currentStorageId
-                    SectionContainer(
-                        modifier = Modifier.fillMaxSize()
-                    ) {
+                    var showSkeleton by remember(page.item.id) { mutableStateOf(false) }
+                    LaunchedEffect(isActivePage, state.isLoading, state.location) {
                         if (!isActivePage || state.isLoading) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(48.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                com.ripple.filemanager.ui.ExpressiveCircularLoader(
-                                    size = 46.dp,
-                                    color = colors.accent
-                                )
+                            kotlinx.coroutines.delay(110L)
+                            showSkeleton = true
+                        } else {
+                            showSkeleton = false
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (!isActivePage || state.isLoading) {
+                            if (showSkeleton) {
+                                OrionListSkeleton(rows = 7)
                             }
                         } else if (state.errorMessage != null && state.files.isEmpty()) {
                             StorageErrorCard(
                                 message = state.errorMessage,
-                                onRetry = { onAction(AppAction.Reload) }
+                                onRetry = { onAction(AppAction.Reload) },
+                                modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         } else if ((state.location.contains("Android/data") || state.location.contains("Android/obb")) && !state.hasShizuku) {
                             ShizukuRestrictedAccessCard(
                                 location = state.location,
-                                onAction = onAction
+                                onAction = onAction,
+                                modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         } else if (state.files.isEmpty()) {
-                            InnerCard(modifier = Modifier.fillMaxWidth()) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(32.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.this_folder_empty),
-                                        fontSize = 15.sp,
-                                        color = colors.muted,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    if (currentStorageId == "drive") {
-                                        Spacer(modifier = Modifier.height(14.dp))
-                                        Button(
-                                            onClick = onConnectGoogleDrive,
-                                            shape = RoundedCornerShape(24.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = colors.accent,
-                                                contentColor = colors.ink
-                                            )
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Cloud,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = stringResource(R.string.select_files_from_drive),
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 14.sp
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            OrionEmptyState(
+                                icon = if (currentStorageId == "drive") Icons.Outlined.Cloud else Icons.Outlined.FolderOpen,
+                                title = stringResource(R.string.this_folder_empty),
+                                body = if (currentStorageId == "drive") "Pick files from Google Drive to view them here." else "Nothing in this folder yet.",
+                                accent = ExpressiveTokens.OrionBlue,
+                                actionLabel = if (currentStorageId == "drive") stringResource(R.string.select_files_from_drive) else null,
+                                onAction = if (currentStorageId == "drive") onConnectGoogleDrive else null
+                            )
                         } else if (state.isListMode) {
+                            val totalCount = state.files.size
                             LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
                                 contentPadding = PaddingValues(bottom = 130.dp)
                             ) {
-                                items(state.files, key = { it.id }) { file ->
+                                itemsIndexed(
+                                    items = state.files,
+                                    key = { _, file -> file.path },
+                                    contentType = { _, file -> if (file.type == "folder") "browse_folder" else "browse_file" }
+                                ) { index, file ->
                                     BrowseListRow(
                                         file = file,
                                         isSelected = state.selectedFiles.contains(file.id),
                                         onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
                                         onClick = { onFileClick(file) },
-                                        onMenuClick = { onFileMenuClick(file) }
+                                        onMenuClick = { onFileMenuClick(file) },
+                                        index = index,
+                                        totalCount = totalCount
                                     )
                                 }
                             }
@@ -419,12 +465,18 @@ fun ExpressiveBrowseScreen(
                             val columns = state.gridColumns.coerceIn(2, 4)
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(columns),
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 contentPadding = PaddingValues(bottom = 130.dp)
                             ) {
-                                items(state.files, key = { it.id }) { file ->
+                                items(
+                                    items = state.files,
+                                    key = { it.path },
+                                    contentType = { if (it.type == "folder") "browse_grid_folder" else "browse_grid_file" }
+                                ) { file ->
                                     BrowseGridCard(
                                         file = file,
                                         isSelected = state.selectedFiles.contains(file.id),
@@ -442,7 +494,6 @@ fun ExpressiveBrowseScreen(
         }
     }
 
-    // Storage Switcher Bottom Sheet
     if (showStorageSheet) {
         StorageSwitcherBottomSheet(
             state = state,
@@ -459,15 +510,9 @@ fun ExpressiveBrowseScreen(
             },
             onLogoutStorage = { storage ->
                 when {
-                    storage.id == "drive" -> {
-                        onAction(AppAction.SetGoogleDriveAuthStatus(false, null))
-                    }
-                    storage.id == "mega" -> {
-                        onAction(AppAction.SetMegaAuthStatus(false, null, null))
-                    }
-                    storage.id == "dropbox" -> {
-                        onAction(AppAction.SetDropboxAuthStatus(false, null))
-                    }
+                    storage.id == "drive" -> onAction(AppAction.SetGoogleDriveAuthStatus(false, null))
+                    storage.id == "mega" -> onAction(AppAction.SetMegaAuthStatus(false, null, null))
+                    storage.id == "dropbox" -> onAction(AppAction.SetDropboxAuthStatus(false, null))
                     storage.id.startsWith("smb_") -> {
                         val smbId = storage.id.removePrefix("smb_")
                         onAction(AppAction.SmbAction.DeleteConnection(smbId))
@@ -496,7 +541,6 @@ fun ExpressiveBrowseScreen(
         )
     }
 
-    // Sort Bottom Sheet
     if (showSortSheet) {
         SortBottomSheet(
             currentMode = state.sortMode,
@@ -508,7 +552,6 @@ fun ExpressiveBrowseScreen(
         )
     }
 
-    // Filter Bottom Sheet
     if (showFilterSheet) {
         FilterBottomSheet(
             currentFilter = state.filter,
@@ -548,26 +591,22 @@ internal fun BrowseBreadcrumbs(
         val isRoot = if (isLocalPath) {
             currentLocation == rootPath || currentLocation.length <= rootPath.length
         } else {
-            driveFolderStack.isEmpty() && (currentLocation == rootPath || currentLocation == "drive" || currentLocation == "mega" || currentLocation == "dropbox" || currentLocation.endsWith(":/"))
+            driveFolderStack.isEmpty() && (
+                currentLocation == rootPath ||
+                    currentLocation == "drive" ||
+                    currentLocation == "mega" ||
+                    currentLocation == "dropbox" ||
+                    currentLocation.endsWith(":/")
+                )
         }
 
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (isRoot) colors.accent else colors.card)
-                .clickable { onNavigate(rootPath) }
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            Text(
-                text = storageName,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isRoot) colors.ink else colors.text
-            )
-        }
+        BreadcrumbChip(
+            label = storageName,
+            active = isRoot,
+            onClick = { onNavigate(rootPath) }
+        )
 
         if (isLocalPath) {
-            // Local path segments
             if (currentLocation.startsWith(rootPath) && currentLocation.length > rootPath.length) {
                 val relative = currentLocation.removePrefix(rootPath).removePrefix("/")
                 val segments = relative.split("/").filter { it.isNotEmpty() }
@@ -578,62 +617,67 @@ internal fun BrowseBreadcrumbs(
                     accumulated = "$accumulated/$seg"
                     val target = accumulated
                     val isLast = index == segments.size - 1
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (isLast) colors.accent else colors.card)
-                            .clickable { onNavigate(target) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = seg,
-                            fontSize = 12.sp,
-                            fontWeight = if (isLast) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isLast) colors.ink else colors.text
-                        )
-                    }
+                    BreadcrumbChip(
+                        label = seg,
+                        active = isLast,
+                        onClick = { onNavigate(target) }
+                    )
                 }
             }
         } else {
-            // Cloud folder stack segments
             driveFolderStack.forEach { (stackLoc, stackName) ->
                 Text("/", color = colors.muted, fontSize = 12.sp)
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.card)
-                        .clickable { onNavigate(stackLoc) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = stackName,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = colors.text
-                    )
-                }
+                BreadcrumbChip(
+                    label = stackName,
+                    active = false,
+                    onClick = { onNavigate(stackLoc) }
+                )
             }
             if (currentFolderName != null && !isRoot) {
                 Text("/", color = colors.muted, fontSize = 12.sp)
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.accent)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = currentFolderName,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.ink
-                    )
-                }
+                BreadcrumbChip(
+                    label = currentFolderName,
+                    active = true,
+                    onClick = {}
+                )
             }
         }
     }
 }
 
+@Composable
+private fun BreadcrumbChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = ExpressiveTheme.colors
+    val shape = RoundedCornerShape(if (active) 12.dp else 16.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (active) colors.accent else colors.container)
+            .then(
+                if (!active) Modifier.border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape)
+                else Modifier
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            fontFamily = LocalAppFont.current,
+            fontSize = 12.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (active) colors.ink else colors.text,
+            maxLines = 1
+        )
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// ERROR & SHIZUKU CARDS
+// ═══════════════════════════════════════════════════════════════════════
 
 @Composable
 private fun StorageErrorCard(
@@ -642,44 +686,19 @@ private fun StorageErrorCard(
     modifier: Modifier = Modifier
 ) {
     val colors = ExpressiveTheme.colors
-    InnerCard(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            CookieIcon(
-                icon = Icons.Outlined.CloudOff,
-                bgColor = ExpressiveTokens.PastelCoral,
-                size = 52.dp,
-                lobes = 8
-            )
-            Text(
-                text = stringResource(R.string.failed_to_load_files),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.text,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = message,
-                fontSize = 13.sp,
-                color = colors.muted,
-                textAlign = TextAlign.Center
-            )
-            Button(
-                onClick = onRetry,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.ink
-                )
-            ) {
-                Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
-            }
-        }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OrionEmptyState(
+            icon = Icons.Outlined.CloudOff,
+            title = stringResource(R.string.failed_to_load_files),
+            body = message,
+            accent = ExpressiveTokens.OrionRose,
+            actionLabel = stringResource(R.string.retry),
+            onAction = onRetry
+        )
     }
 }
 
@@ -696,19 +715,19 @@ private fun ShizukuRestrictedAccessCard(
     val isShizukuInstalled = remember(context) {
         try {
             context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0) != null
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }
 
     LaunchedEffect(location) {
         while (true) {
-            val running = try { rikka.shizuku.Shizuku.pingBinder() } catch (e: Exception) { false }
+            val running = try { rikka.shizuku.Shizuku.pingBinder() } catch (_: Exception) { false }
             isShizukuRunning = running
             if (running) {
                 val hasPerm = try {
                     rikka.shizuku.Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     false
                 }
                 if (hasPerm) {
@@ -720,173 +739,105 @@ private fun ShizukuRestrictedAccessCard(
         }
     }
 
-    InnerCard(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    val statusText = when {
+        isShizukuRunning -> stringResource(R.string.shizuku_running_desc)
+        isShizukuInstalled -> stringResource(R.string.shizuku_not_running_desc)
+        else -> stringResource(R.string.shizuku_not_installed_desc)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        OrionInfoCard(
+            icon = Icons.Outlined.Lock,
+            title = stringResource(R.string.access_restricted_title),
+            body = "${stringResource(R.string.access_restricted_desc)}\n\n$statusText",
+            accent = ExpressiveTokens.OrionCaution
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            CookieIcon(
-                icon = Icons.Outlined.Lock,
-                bgColor = ExpressiveTokens.PastelCoral,
-                size = 56.dp,
-                lobes = 8
-            )
-
-            Text(
-                text = stringResource(R.string.access_restricted_title),
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.text,
-                textAlign = TextAlign.Center
-            )
-
-            Text(
-                text = stringResource(R.string.access_restricted_desc),
-                fontSize = 13.sp,
-                color = colors.muted,
-                textAlign = TextAlign.Center
-            )
-
-            val statusText = when {
-                isShizukuRunning -> stringResource(R.string.shizuku_running_desc)
-                isShizukuInstalled -> stringResource(R.string.shizuku_not_running_desc)
-                else -> stringResource(R.string.shizuku_not_installed_desc)
-            }
-
-            Text(
-                text = statusText,
-                fontSize = 12.sp,
-                color = colors.text.copy(alpha = 0.85f),
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
             when {
                 isShizukuRunning -> {
                     Button(
                         onClick = { onAction(AppAction.RequestShizukuAccess) },
-                        shape = RoundedCornerShape(20.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accent,
                             contentColor = colors.ink
                         )
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Security,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.Outlined.Security, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.grant_access_action),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Text(stringResource(R.string.grant_access_action), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                 }
                 isShizukuInstalled -> {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Button(
+                        onClick = {
+                            val launchIntent = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                            if (launchIntent != null) context.startActivity(launchIntent)
+                        },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.ink
+                        )
                     ) {
-                        Button(
-                            onClick = {
-                                val launchIntent = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                                if (launchIntent != null) {
-                                    context.startActivity(launchIntent)
-                                }
-                            },
-                            shape = RoundedCornerShape(20.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accent,
-                                contentColor = colors.ink
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Launch,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.open_shizuku_action),
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { onAction(AppAction.Reload) },
-                            shape = RoundedCornerShape(20.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.check_again_action),
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                        Icon(Icons.AutoMirrored.Outlined.Launch, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.open_shizuku_action), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    OutlinedButton(
+                        onClick = { onAction(AppAction.Reload) },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(stringResource(R.string.check_again_action), fontWeight = FontWeight.SemiBold, color = colors.text, maxLines = 1, softWrap = false)
                     }
                 }
                 else -> {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = {
-                                val playIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=moe.shizuku.privileged.api")).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                try {
-                                    context.startActivity(playIntent)
-                                } catch (e: Exception) {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api")).apply {
+                    Button(
+                        onClick = {
+                            val playIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=moe.shizuku.privileged.api")).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            try {
+                                context.startActivity(playIntent)
+                            } catch (_: Exception) {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api")).apply {
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    })
-                                }
-                            },
-                            shape = RoundedCornerShape(20.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accent,
-                                contentColor = colors.ink
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Download,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.install_shizuku_action),
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { onAction(AppAction.RequestShizukuAccess) },
-                            shape = RoundedCornerShape(20.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.grant_access_action),
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                                    }
+                                )
+                            }
+                        },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.ink
+                        )
+                    ) {
+                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.install_shizuku_action), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    OutlinedButton(
+                        onClick = { onAction(AppAction.RequestShizukuAccess) },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(stringResource(R.string.grant_access_action), fontWeight = FontWeight.SemiBold, color = colors.text, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -894,10 +845,15 @@ private fun ShizukuRestrictedAccessCard(
     }
 }
 
+// ═══════════════════════════════════════════════════════════════════════
+// CONNECT CLOUD PROMPT
+// ═══════════════════════════════════════════════════════════════════════
+
 private data class BrowseAddStorageOption(
     val name: String,
     val icon: ImageVector,
     val pastelKey: String,
+    val polygonIdx: Int,
     val onClick: () -> Unit
 )
 
@@ -907,29 +863,35 @@ private fun BrowseAddStorageTile(
     modifier: Modifier = Modifier
 ) {
     val colors = ExpressiveTheme.colors
-    val pastel = ExpressiveTokens.categoryPastel(option.pastelKey)
+    val semantic = ExpressiveTokens.categorySemantic(option.pastelKey)
+    val (bg, fg) = orionTonal(semantic)
+    val shape = remember(option.polygonIdx) {
+        OrionShapes.shapeOf(OrionShapes.BlobPolygons[option.polygonIdx % OrionShapes.BlobPolygons.size])
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = option.onClick
-            )
-            .padding(4.dp)
+            .orionSpringClick(RoundedCornerShape(18.dp), onClick = option.onClick)
+            .padding(vertical = 8.dp, horizontal = 4.dp)
     ) {
-        CookieIcon(
-            icon = option.icon,
-            bgColor = pastel,
-            size = 52.dp,
-            lobes = cookieLobesForName(option.name)
-        )
-        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .background(bg, shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = option.icon,
+                contentDescription = option.name,
+                tint = fg,
+                modifier = Modifier.size(25.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = option.name,
-            fontSize = 11.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             fontFamily = LocalAppFont.current,
             color = colors.text,
@@ -952,80 +914,102 @@ private fun ConnectCloudPromptContent(
     modifier: Modifier = Modifier
 ) {
     val colors = ExpressiveTheme.colors
+    val (heroBg, heroFg) = orionTonal(ExpressiveTokens.OrionSky)
+
     LazyColumn(
         modifier = modifier
-            .fillMaxSize(),
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 130.dp)
+        contentPadding = PaddingValues(top = 8.dp, bottom = 130.dp)
     ) {
-        item {
-            SectionContainer {
-                InnerCard {
-                    Column(
+        item(key = "cloud_hero") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(heroBg)
+                    .padding(20.dp)
+            ) {
+                OrionSpinner(
+                    polygon = OrionShapes.Cookie12Sided,
+                    color = heroFg.copy(alpha = 0.08f),
+                    size = 128.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 24.dp, y = 26.dp)
+                )
+                Column {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .size(44.dp)
+                            .background(heroFg.copy(alpha = 0.14f), OrionShapes.Cookie9Shape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        CookieIcon(
-                            icon = Icons.Outlined.Cloud,
-                            bgColor = ExpressiveTokens.PastelSky,
-                            size = 56.dp,
-                            lobes = 10
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.connect_cloud_storage),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.text,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.connect_cloud_desc),
-                            fontSize = 13.sp,
-                            color = colors.muted,
-                            textAlign = TextAlign.Center
+                        Icon(
+                            imageVector = Icons.Outlined.Cloud,
+                            contentDescription = null,
+                            tint = heroFg,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = stringResource(R.string.connect_cloud_storage),
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = heroFg
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.connect_cloud_desc),
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = heroFg.copy(alpha = 0.85f)
+                    )
                 }
             }
         }
 
-        item {
-            SectionTitle(title = stringResource(R.string.cloud_network_drives))
+        item(key = "cloud_providers_title") {
+            OrionSectionHeader(
+                title = stringResource(R.string.cloud_network_drives),
+                subtitle = "Swipe to switch connected drives once linked",
+                modifier = Modifier.padding(horizontal = 0.dp)
+            )
         }
 
-        item {
-            SectionContainer {
-                val providers = listOf(
-                    BrowseAddStorageOption("Google", Icons.Outlined.Cloud, "images", onConnectGoogleDrive),
-                    BrowseAddStorageOption("Mega", Icons.Outlined.Cloud, "archives", onConnectMega),
-                    BrowseAddStorageOption("Dropbox", Icons.Outlined.Cloud, "videos", onConnectDropbox),
-                    BrowseAddStorageOption("SMB (NAS)", Icons.Outlined.Dns, "large", onConnectSmb),
-                    BrowseAddStorageOption("Nextcloud", Icons.Outlined.CloudSync, "downloads", onConnectNextcloud),
-                    BrowseAddStorageOption("WebDAV", Icons.Outlined.Http, "docs", onConnectWebDav),
-                    BrowseAddStorageOption("SFTP", Icons.Outlined.Security, "apps", onConnectSftp),
-                    BrowseAddStorageOption("FTP", Icons.Outlined.FolderShared, "audio", onConnectFtp)
-                )
+        item(key = "cloud_providers_grid") {
+            val providers = listOf(
+                BrowseAddStorageOption("Google", Icons.Outlined.Cloud, "images", 0, onConnectGoogleDrive),
+                BrowseAddStorageOption("Mega", Icons.Outlined.Cloud, "archives", 1, onConnectMega),
+                BrowseAddStorageOption("Dropbox", Icons.Outlined.Cloud, "videos", 2, onConnectDropbox),
+                BrowseAddStorageOption("SMB (NAS)", Icons.Outlined.Dns, "large", 3, onConnectSmb),
+                BrowseAddStorageOption("Nextcloud", Icons.Outlined.CloudSync, "downloads", 4, onConnectNextcloud),
+                BrowseAddStorageOption("WebDAV", Icons.Outlined.Http, "docs", 5, onConnectWebDav),
+                BrowseAddStorageOption("SFTP", Icons.Outlined.Security, "apps", 6, onConnectSftp),
+                BrowseAddStorageOption("FTP", Icons.Outlined.FolderShared, "audio", 0, onConnectFtp)
+            )
 
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        providers.take(4).forEach { p ->
-                            BrowseAddStorageTile(option = p, modifier = Modifier.weight(1f))
-                        }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(colors.container)
+                    .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(26.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    providers.take(4).forEach { p ->
+                        BrowseAddStorageTile(option = p, modifier = Modifier.weight(1f))
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        providers.drop(4).take(4).forEach { p ->
-                            BrowseAddStorageTile(option = p, modifier = Modifier.weight(1f))
-                        }
+                }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    providers.drop(4).take(4).forEach { p ->
+                        BrowseAddStorageTile(option = p, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -1034,39 +1018,38 @@ private fun ConnectCloudPromptContent(
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// LIST ROW & GRID CARD
+// LIST ROW & GRID CARD (Preserved internal signatures for ExpressiveCloudScreen)
 // ═══════════════════════════════════════════════════════════════════════
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BrowseListRow(
     file: FileItem,
     isSelected: Boolean,
     onSelect: () -> Unit,
     onClick: () -> Unit,
-    onMenuClick: () -> Unit
+    onMenuClick: () -> Unit,
+    index: Int = 0,
+    totalCount: Int = 1
 ) {
     val colors = ExpressiveTheme.colors
-    val pastel = if (file.type == "folder") {
-        getFolderAccent(file.name)
-    } else {
-        ExpressiveTokens.categoryPastel(fileTypeCategory(file.name))
-    }
-
-    val roundness = LocalCornerRoundness.current
-    val rowShape = RoundedCornerShape((26f * (roundness * 2).coerceIn(0f, 2f)).dp)
+    val rowShape = orionSegmentedShape(index, totalCount, selected = isSelected, outerRadius = 22.dp, innerRadius = 6.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (file.isHidden) 0.55f else 1f)
             .clip(rowShape)
-            .background(if (isSelected) colors.accent.copy(alpha = 0.25f) else colors.card)
+            .background(if (isSelected) colors.accent.copy(alpha = 0.22f) else colors.container)
+            .then(
+                if (isSelected) Modifier.border(1.5.dp, colors.accent, rowShape)
+                else Modifier.border(0.5.dp, colors.line.copy(alpha = colors.lineAlpha * 0.6f), rowShape)
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onSelect
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -1079,7 +1062,7 @@ internal fun BrowseListRow(
             ExpressiveFileThumbnail(
                 file = file,
                 isSelected = isSelected,
-                size = 48.dp,
+                size = 46.dp,
                 lobes = cookieLobesForName(file.name)
             )
         }
@@ -1089,12 +1072,12 @@ internal fun BrowseListRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = file.name,
-                fontFamily = com.ripple.filemanager.ui.theme.LocalAppFont.current,
-                fontSize = 14.sp,
+                fontFamily = LocalAppFont.current,
+                fontSize = 14.5.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.text,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             val meta = if (file.type == "folder") {
@@ -1102,25 +1085,27 @@ internal fun BrowseListRow(
             } else {
                 formatFileMeta(file)
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = meta,
-                fontFamily = com.ripple.filemanager.ui.theme.LocalAppFont.current,
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
-                color = colors.muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (meta.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = meta,
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        IconButton(onClick = onMenuClick) {
+        IconButton(onClick = onMenuClick, modifier = Modifier.size(34.dp)) {
             Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = colors.muted, modifier = Modifier.size(18.dp))
         }
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BrowseGridCard(
     file: FileItem,
@@ -1131,16 +1116,11 @@ internal fun BrowseGridCard(
     columns: Int = 2
 ) {
     val colors = ExpressiveTheme.colors
-    val pastel = if (file.type == "folder") {
-        getFolderAccent(file.name)
-    } else {
-        ExpressiveTokens.categoryPastel(fileTypeCategory(file.name))
-    }
     val roundness = LocalCornerRoundness.current
     val baseRadius = when {
         columns >= 4 -> 16f
-        columns == 3 -> 22f
-        else -> 28f
+        columns == 3 -> 20f
+        else -> 24f
     }
     val cardShape = RoundedCornerShape((baseRadius * (roundness * 2).coerceIn(0f, 2f)).dp)
 
@@ -1155,9 +1135,9 @@ internal fun BrowseGridCard(
         else -> 14.dp
     }
     val titleFontSize = when {
-        columns >= 4 -> 11.sp
-        columns == 3 -> 12.sp
-        else -> 13.sp
+        columns >= 4 -> 11.5.sp
+        columns == 3 -> 12.5.sp
+        else -> 13.5.sp
     }
 
     Box(
@@ -1165,7 +1145,7 @@ internal fun BrowseGridCard(
             .fillMaxWidth()
             .alpha(if (file.isHidden) 0.55f else 1f)
             .clip(cardShape)
-            .background(colors.card)
+            .background(if (isSelected) colors.accent.copy(alpha = 0.22f) else colors.container)
             .border(
                 if (isSelected) 2.dp else 1.dp,
                 if (isSelected) colors.accent else colors.line.copy(alpha = colors.lineAlpha),
@@ -1183,7 +1163,12 @@ internal fun BrowseGridCard(
                 .padding(if (columns >= 4) 2.dp else 6.dp)
                 .size(if (columns >= 4) 22.dp else 28.dp)
         ) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = colors.muted, modifier = Modifier.size(if (columns >= 4) 14.dp else 16.dp))
+            Icon(
+                Icons.Default.MoreVert,
+                contentDescription = "Menu",
+                tint = colors.muted,
+                modifier = Modifier.size(if (columns >= 4) 14.dp else 16.dp)
+            )
         }
 
         Column(
@@ -1200,12 +1185,12 @@ internal fun BrowseGridCard(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = file.name,
-                    fontFamily = com.ripple.filemanager.ui.theme.LocalAppFont.current,
+                    fontFamily = LocalAppFont.current,
                     fontSize = titleFontSize,
                     lineHeight = if (columns >= 4) 14.sp else if (columns == 3) 16.sp else 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.text,
-                    maxLines = 3,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -1216,11 +1201,11 @@ internal fun BrowseGridCard(
                 }
                 Text(
                     text = metaText,
-                    fontFamily = com.ripple.filemanager.ui.theme.LocalAppFont.current,
-                    fontSize = if (columns >= 4) 10.sp else 11.sp,
+                    fontFamily = LocalAppFont.current,
+                    fontSize = if (columns >= 4) 10.sp else 11.5.sp,
                     lineHeight = if (columns >= 4) 13.sp else 14.sp,
                     color = colors.muted,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1242,7 +1227,7 @@ private fun fileTypeCategory(name: String): String {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// SORT & FILTER BOTTOM SHEETS
+// SORT & FILTER BOTTOM SHEETS (Orion Segmented Sheet Rows)
 // ═══════════════════════════════════════════════════════════════════════
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1253,38 +1238,48 @@ internal fun SortBottomSheet(
     onSelectMode: (SortMode) -> Unit
 ) {
     val colors = ExpressiveTheme.colors
+    val options = listOf(
+        SortMode.ALPHABETICAL to stringResource(R.string.sort_name),
+        SortMode.DATE to stringResource(R.string.sort_date_modified),
+        SortMode.SIZE to stringResource(R.string.sort_size_label)
+    )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         dragHandle = null,
         containerColor = colors.container,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        ExpressiveSheetContent(title = stringResource(R.string.sort_by)) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                listOf(
-                    SortMode.ALPHABETICAL to stringResource(R.string.sort_name),
-                    SortMode.DATE to stringResource(R.string.sort_date_modified),
-                    SortMode.SIZE to stringResource(R.string.sort_size_label)
-                ).forEach { (mode, label) ->
+        ExpressiveSheetContent(
+            title = stringResource(R.string.sort_by),
+            icon = Icons.AutoMirrored.Outlined.Sort,
+            accent = ExpressiveTokens.OrionBlue
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                options.forEachIndexed { idx, (mode, label) ->
                     val isSelected = mode == currentMode
+                    val shape = orionSegmentedShape(idx, options.size, selected = isSelected)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isSelected) colors.card else Color.Transparent)
+                            .clip(shape)
+                            .background(if (isSelected) colors.accent else colors.card)
                             .clickable { onSelectMode(mode) }
-                            .padding(14.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = label,
+                            fontFamily = LocalAppFont.current,
                             fontSize = 15.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = colors.text,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) colors.ink else colors.text,
                             modifier = Modifier.weight(1f)
                         )
                         if (isSelected) {
-                            Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.accent)
+                            Icon(Icons.Default.Check, contentDescription = null, tint = colors.ink, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -1301,42 +1296,52 @@ internal fun FilterBottomSheet(
     onSelectFilter: (String) -> Unit
 ) {
     val colors = ExpressiveTheme.colors
+    val options = listOf(
+        "all" to stringResource(R.string.all_files),
+        "image" to stringResource(R.string.cat_images),
+        "video" to stringResource(R.string.cat_videos),
+        "audio" to stringResource(R.string.cat_audio),
+        "doc" to stringResource(R.string.cat_docs),
+        "apk" to stringResource(R.string.cat_apps),
+        "archive" to stringResource(R.string.cat_archives)
+    )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         dragHandle = null,
         containerColor = colors.container,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        ExpressiveSheetContent(title = stringResource(R.string.filter_label)) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                listOf(
-                    "all" to stringResource(R.string.all_files),
-                    "image" to stringResource(R.string.cat_images),
-                    "video" to stringResource(R.string.cat_videos),
-                    "audio" to stringResource(R.string.cat_audio),
-                    "doc" to stringResource(R.string.cat_docs),
-                    "apk" to stringResource(R.string.cat_apps),
-                    "archive" to stringResource(R.string.cat_archives)
-                ).forEach { (filter, label) ->
+        ExpressiveSheetContent(
+            title = stringResource(R.string.filter_label),
+            icon = Icons.Outlined.FilterList,
+            accent = ExpressiveTokens.OrionTeal
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                options.forEachIndexed { idx, (filter, label) ->
                     val isSelected = filter == currentFilter
+                    val shape = orionSegmentedShape(idx, options.size, selected = isSelected)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isSelected) colors.card else Color.Transparent)
+                            .clip(shape)
+                            .background(if (isSelected) colors.accent else colors.card)
                             .clickable { onSelectFilter(filter) }
-                            .padding(14.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = label,
+                            fontFamily = LocalAppFont.current,
                             fontSize = 15.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = colors.text,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) colors.ink else colors.text,
                             modifier = Modifier.weight(1f)
                         )
                         if (isSelected) {
-                            Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.accent)
+                            Icon(Icons.Default.Check, contentDescription = null, tint = colors.ink, modifier = Modifier.size(18.dp))
                         }
                     }
                 }

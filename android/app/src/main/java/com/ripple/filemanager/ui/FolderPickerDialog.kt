@@ -1,36 +1,45 @@
 package com.ripple.filemanager.ui
 
-import androidx.compose.ui.res.stringResource
-import com.ripple.filemanager.R
-
-import androidx.compose.foundation.clickable
+import android.os.Environment
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.ripple.filemanager.FileItem
 import com.ripple.filemanager.FileRepository
-import kotlinx.coroutines.Dispatchers
+import com.ripple.filemanager.R
+import com.ripple.filemanager.ui.expressive.*
+import com.ripple.filemanager.ui.theme.LocalAppFont
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FolderPickerDialog(
-    initialPath: String = android.os.Environment.getExternalStorageDirectory().path,
+    initialPath: String = Environment.getExternalStorageDirectory().path,
     onDismiss: () -> Unit,
     onFolderSelected: (String) -> Unit,
     cornerRoundness: Float = 0.5f
 ) {
+    val colors = ExpressiveTheme.colors
     val context = LocalContext.current
     var currentPath by remember { mutableStateOf(initialPath) }
     var folders by remember { mutableStateOf<List<FileItem>>(emptyList()) }
@@ -52,64 +61,139 @@ fun FolderPickerDialog(
         loadFolders(currentPath)
     }
 
-    com.ripple.filemanager.ui.GradientAlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.fillMaxHeight(0.8f).fillMaxWidth(0.9f),
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxHeight(0.8f)
+            .fillMaxWidth(0.92f),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        containerColor = colors.container,
+        shape = RoundedCornerShape(28.dp),
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (currentPath != android.os.Environment.getExternalStorageDirectory().path) {
-                    IconButton(onClick = {
-                        val parent = File(currentPath).parent
-                        if (parent != null) {
-                            loadFolders(parent)
-                        }
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (currentPath != Environment.getExternalStorageDirectory().path) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .orionSpringClick(CircleShape) {
+                                val parent = File(currentPath).parent
+                                if (parent != null) loadFolders(parent)
+                            }
+                            .background(colors.card)
+                            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                            tint = colors.text,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
+                } else {
+                    OrionTonalIcon(
+                        icon = Icons.Outlined.FolderOpen,
+                        accent = colors.accent,
+                        size = 36.dp
+                    )
                 }
-                com.ripple.filemanager.ui.MonoLabel("SELECT LOCATION", color = com.ripple.filemanager.ui.theme.SkylineColors.Amber, fontSize = 16)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Select location",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.text
+                    )
+                    Text(
+                        text = currentPath,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 11.5.sp,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         },
         text = {
             Column(modifier = Modifier.fillMaxSize()) {
-                Text(currentPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(modifier = Modifier.height(8.dp))
-                if (isLoading) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                when {
+                    isLoading -> {
+                        OrionListSkeleton(rows = 5)
                     }
-                } else if (folders.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.no_folders_here))
+                    folders.isEmpty() -> {
+                        OrionEmptyState(
+                            icon = Icons.Outlined.FolderOpen,
+                            title = stringResource(R.string.no_folders_here),
+                            accent = colors.accent
+                        )
                     }
-                } else {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(folders) { folder ->
-                            ListItem(
-                                headlineContent = { Text(folder.name) },
-                                leadingContent = { Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                modifier = Modifier.clickable {
-                                    loadFolders(folder.path)
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            itemsIndexed(
+                                items = folders,
+                                key = { _, folder -> folder.path }
+                            ) { index, folder ->
+                                val shape = orionSegmentedShape(index, folders.size, outerRadius = 18.dp, innerRadius = 6.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .orionSpringClick(shape) { loadFolders(folder.path) }
+                                        .background(colors.card)
+                                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 0.6f), shape)
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OrionTonalIcon(
+                                        icon = Icons.Default.Folder,
+                                        accent = ExpressiveColors.OrionAmber,
+                                        size = 34.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = folder.name,
+                                        fontFamily = LocalAppFont.current,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                            )
-                            HorizontalDivider()
+                            }
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onFolderSelected(currentPath) }) {
-                Text(stringResource(R.string.extract_action), color = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+            Button(
+                onClick = { onFolderSelected(currentPath) },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
+            ) {
+                Text(
+                    text = stringResource(R.string.extract_action),
+                    fontFamily = LocalAppFont.current,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel), color = com.ripple.filemanager.ui.theme.SkylineColors.TextDim)
+            TextButton(onClick = onDismiss, shape = CircleShape) {
+                Text(
+                    text = stringResource(R.string.cancel),
+                    fontFamily = LocalAppFont.current,
+                    color = colors.muted
+                )
             }
-        },
-        containerColor = com.ripple.filemanager.ui.theme.SkylineColors.Surface,
-        shape = getDynamicCornerShape(12f, cornerRoundness)
+        }
     )
 }

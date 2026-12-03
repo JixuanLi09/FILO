@@ -1,0 +1,492 @@
+package com.ripple.filemanager.ui
+
+import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.ripple.filemanager.*
+import com.ripple.filemanager.R
+import com.ripple.filemanager.ui.expressive.*
+import com.ripple.filemanager.ui.theme.LocalAppFont
+import java.io.File
+
+@Composable
+fun VaultScreen(
+    state: AppState,
+    onAction: (AppAction) -> Unit,
+    onOpenFile: (FileItem) -> Unit,
+    onClose: () -> Unit
+) {
+    val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
+    var fileToDeleteForever by remember { mutableStateOf<FileItem?>(null) }
+    var showRestoreAllConfirm by remember { mutableStateOf(false) }
+    val colors = ExpressiveTheme.colors
+    val reduced = LocalReducedMotion.current
+
+    BackHandler(enabled = true) {
+        onClose()
+    }
+
+    LaunchedEffect(Unit) {
+        onAction(AppAction.RefreshVault)
+    }
+
+    val count = state.vaultFiles.size
+    val countText = pluralStringResource(R.plurals.items_count, count, count)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.bg)
+            .navigationBarsPadding()
+    ) {
+        OrionTopBar(
+            title = "Vault",
+            subtitle = "$countText · Private safe storage",
+            onBack = onClose,
+            actions = {
+                OrionFilterIconButton(
+                    icon = if (state.isListMode) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
+                    contentDescription = "Toggle view",
+                    onClick = {
+                        haptics.tap()
+                        onAction(AppAction.ToggleViewMode)
+                    }
+                )
+                OrionFilterIconButton(
+                    icon = Icons.Outlined.Lock,
+                    contentDescription = "Lock Vault",
+                    onClick = {
+                        haptics.tap()
+                        onClose()
+                    }
+                )
+            }
+        )
+
+        if (state.vaultFiles.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OrionChoicePill(
+                    selected = false,
+                    label = "Restore all",
+                    icon = Icons.Outlined.Restore,
+                    onClick = {
+                        haptics.tap()
+                        showRestoreAllConfirm = true
+                    }
+                )
+                OrionChoicePill(
+                    selected = true,
+                    label = "Lock Vault",
+                    icon = Icons.Outlined.Lock,
+                    onClick = {
+                        haptics.tap()
+                        onClose()
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            when {
+                state.vaultIsLoading -> {
+                    OrionListSkeleton(rows = 6)
+                }
+                state.vaultFiles.isEmpty() -> {
+                    OrionEmptyState(
+                        icon = Icons.Outlined.EnhancedEncryption,
+                        title = "Vault is empty",
+                        body = "Select any file or folder with a long press and tap Vault to keep it safely out of other apps.",
+                        accent = ExpressiveColors.OrionIndigo
+                    )
+                }
+                else -> {
+                    AnimatedContent(
+                        targetState = state.isListMode,
+                        transitionSpec = {
+                            if (reduced) {
+                                fadeIn(snap()) togetherWith fadeOut(snap())
+                            } else {
+                                fadeIn(ExpressiveMotion.FastTween) togetherWith fadeOut(ExpressiveMotion.FadeTween)
+                            }
+                        },
+                        label = "vault_list_grid_toggle"
+                    ) { isListMode ->
+                        if (isListMode) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                contentPadding = PaddingValues(bottom = 28.dp)
+                            ) {
+                                itemsIndexed(
+                                    items = state.vaultFiles,
+                                    key = { index, file -> file.encodedVaultName?.let { "${it}_$index" } ?: "${file.id}_$index" },
+                                    contentType = { _, _ -> "vault_row" }
+                                ) { index, file ->
+                                    VaultListRow(
+                                        file = file,
+                                        index = index,
+                                        totalCount = state.vaultFiles.size,
+                                        onOpen = {
+                                            if (file.type != "folder") {
+                                                onOpenFile(file)
+                                            }
+                                        },
+                                        onRestore = {
+                                            file.encodedVaultName?.let {
+                                                onAction(AppAction.RestoreVaultFiles(listOf(it)))
+                                            }
+                                        },
+                                        onDeleteForever = {
+                                            fileToDeleteForever = file
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            val columns = state.gridColumns.coerceIn(2, 4)
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(columns),
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(bottom = 28.dp)
+                            ) {
+                                itemsIndexed(
+                                    items = state.vaultFiles,
+                                    key = { index, file -> file.encodedVaultName?.let { "${it}_$index" } ?: "${file.id}_$index" },
+                                    contentType = { _, _ -> "vault_grid" }
+                                ) { _, file ->
+                                    VaultGridCard(
+                                        file = file,
+                                        onOpen = {
+                                            if (file.type != "folder") {
+                                                onOpenFile(file)
+                                            }
+                                        },
+                                        onRestore = {
+                                            file.encodedVaultName?.let {
+                                                onAction(AppAction.RestoreVaultFiles(listOf(it)))
+                                            }
+                                        },
+                                        onDeleteForever = {
+                                            fileToDeleteForever = file
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (fileToDeleteForever != null) {
+        val file = fileToDeleteForever!!
+        ExpressiveConfirmationSheet(
+            title = "Delete permanently from Vault?",
+            subtitle = "\"${file.name}\" will be permanently removed and cannot be recovered.",
+            confirmLabel = "Delete",
+            cancelLabel = "Cancel",
+            onConfirm = {
+                haptics.delete()
+                val encoded = file.encodedVaultName
+                fileToDeleteForever = null
+                if (encoded != null) {
+                    onAction(AppAction.PermanentlyDeleteVaultFiles(listOf(encoded)))
+                }
+            },
+            onDismissRequest = { fileToDeleteForever = null }
+        )
+    }
+
+    if (showRestoreAllConfirm) {
+        ExpressiveConfirmationSheet(
+            title = "Restore all items?",
+            subtitle = "All $countText in the Vault will be moved back to their original folders.",
+            confirmLabel = "Restore all",
+            cancelLabel = "Cancel",
+            onConfirm = {
+                haptics.tap()
+                showRestoreAllConfirm = false
+                val allNames = state.vaultFiles.mapNotNull { it.encodedVaultName }
+                onAction(AppAction.RestoreVaultFiles(allNames))
+            },
+            onDismissRequest = { showRestoreAllConfirm = false }
+        )
+    }
+}
+
+@Composable
+private fun VaultListRow(
+    file: FileItem,
+    index: Int,
+    totalCount: Int,
+    onOpen: () -> Unit,
+    onRestore: () -> Unit,
+    onDeleteForever: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = ExpressiveTheme.colors
+    val rowShape = orionSegmentedShape(index, totalCount, outerRadius = 22.dp, innerRadius = 6.dp)
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .orionSpringClick(rowShape) {
+                if (file.type != "folder") onOpen() else menuExpanded = true
+            }
+            .background(colors.container)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 0.7f), rowShape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ExpressiveFileThumbnail(
+            file = file,
+            isSelected = false,
+            size = 44.dp,
+            lobes = cookieLobesForName(file.name)
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file.name,
+                fontFamily = LocalAppFont.current,
+                fontSize = 14.5.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            val dateStr = DateFormat.format("MMM d", file.lastModified)
+            Text(
+                text = "${file.size} · Vaulted $dateStr",
+                fontFamily = LocalAppFont.current,
+                fontSize = 12.sp,
+                color = colors.muted
+            )
+        }
+
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "Options",
+                    tint = colors.muted
+                )
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = colors.container,
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                if (file.type != "folder") {
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Outlined.Visibility, contentDescription = null, tint = colors.text) },
+                        text = { Text("Open", fontFamily = LocalAppFont.current, color = colors.text) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpen()
+                        }
+                    )
+                }
+                DropdownMenuItem(
+                    leadingIcon = { Icon(Icons.Outlined.Restore, contentDescription = null, tint = colors.text) },
+                    text = { Text("Restore to original location", fontFamily = LocalAppFont.current, color = colors.text) },
+                    onClick = {
+                        menuExpanded = false
+                        onRestore()
+                    }
+                )
+                DropdownMenuItem(
+                    leadingIcon = { Icon(Icons.Outlined.DeleteForever, contentDescription = null, tint = ExpressiveColors.OrionRose) },
+                    text = { Text("Delete forever", fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
+                    onClick = {
+                        menuExpanded = false
+                        onDeleteForever()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultGridCard(
+    file: FileItem,
+    onOpen: () -> Unit,
+    onRestore: () -> Unit,
+    onDeleteForever: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = ExpressiveTheme.colors
+    var menuExpanded by remember { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(24.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .orionSpringClick(cardShape) {
+                if (file.type != "folder") onOpen() else menuExpanded = true
+            }
+            .background(colors.container)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), cardShape)
+            .padding(10.dp)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.card)
+            ) {
+                val isMedia = file.type == "image" || file.type == "video"
+                if (isMedia && file.path.isNotEmpty()) {
+                    AsyncImage(
+                        model = File(file.path),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        OrionTonalIcon(
+                            icon = if (file.type == "folder") Icons.Outlined.Folder else Icons.AutoMirrored.Outlined.InsertDriveFile,
+                            accent = ExpressiveColors.OrionIndigo,
+                            size = 44.dp
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(30.dp)
+                        .orionSpringClick(CircleShape) { menuExpanded = true }
+                        .background(Color.Black.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Options",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = colors.container,
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        if (file.type != "folder") {
+                            DropdownMenuItem(
+                                text = { Text("Open", fontFamily = LocalAppFont.current, color = colors.text) },
+                                onClick = { menuExpanded = false; onOpen() }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Restore", fontFamily = LocalAppFont.current, color = colors.text) },
+                            onClick = { onRestore(); menuExpanded = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete forever", fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
+                            onClick = { onDeleteForever(); menuExpanded = false }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = file.name,
+                fontFamily = LocalAppFont.current,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val (pillBg, pillFg) = orionTonal(ExpressiveColors.OrionIndigo)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(pillBg)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = file.size,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = pillFg
+                    )
+                }
+
+                Text(
+                    text = DateFormat.format("MMM d", file.lastModified).toString(),
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 11.sp,
+                    color = colors.muted
+                )
+            }
+        }
+    }
+}

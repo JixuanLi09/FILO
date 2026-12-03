@@ -7,6 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
@@ -52,9 +54,9 @@ fun FullScreenMusicPlayer(
 
     val colors = ExpressiveTheme.colors
     val haptics = LocalHaptics.current
-    val cornerRoundness = LocalCornerRoundness.current
+    val audioAccent = ExpressiveTokens.categorySemantic("audio")
+    val (audioBg, audioFg) = orionTonal(audioAccent)
 
-    // Back gesture or hardware back collapses back to mini player
     BackHandler {
         onAction(AppAction.SetShowFullScreenPlayer(false))
     }
@@ -63,14 +65,13 @@ fun FullScreenMusicPlayer(
         state.audioArtworkData?.let { bytes ->
             try {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             }
         }
     }
 
     // Touch absorption modifier: consumes all pointer and click events on background/empty areas
-    // so nothing can ever pass through to underlying file items or screens.
     val blockPassThrough = Modifier
         .pointerInput(Unit) {
             awaitPointerEventScope {
@@ -87,9 +88,7 @@ fun FullScreenMusicPlayer(
         .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null
-        ) {
-            // Absorb clicks on empty space
-        }
+        ) { }
 
     RippleBackground(
         modifier = modifier
@@ -105,26 +104,31 @@ fun FullScreenMusicPlayer(
                 .padding(horizontal = 24.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header Row: Collapse chevron (cookie button) + Now Playing title + Balanced spacer
+            // Orion Header Row: Circular collapse button + Now Playing title + Balanced spacer
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CookieIconButton(
-                    onClick = {
-                        haptics.tap()
-                        onAction(AppAction.SetShowFullScreenPlayer(false))
-                    },
-                    icon = Icons.Default.KeyboardArrowDown,
-                    bgColor = colors.card,
-                    iconTint = colors.text,
-                    description = stringResource(R.string.close_player),
-                    size = 42.dp,
-                    iconSize = 22.dp,
-                    lobes = 8
-                )
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .orionSpringClick(CircleShape) {
+                            haptics.tap()
+                            onAction(AppAction.SetShowFullScreenPlayer(false))
+                        }
+                        .background(colors.card, CircleShape)
+                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.close_player),
+                        tint = colors.text,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
 
                 Text(
                     text = stringResource(R.string.now_playing),
@@ -141,8 +145,8 @@ fun FullScreenMusicPlayer(
 
             Spacer(modifier = Modifier.weight(0.5f))
 
-            // Large Album Art: Cookie-rounded-square frame matching large surfaces
-            val artShape = getDynamicCornerShape(32f, cornerRoundness)
+            // Large Album Art Container (28dp Orion squircle)
+            val artShape = RoundedCornerShape(28.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -155,7 +159,7 @@ fun FullScreenMusicPlayer(
                         spotColor = colors.shadow.copy(alpha = 0.35f)
                     )
                     .clip(artShape)
-                    .background(colors.card)
+                    .background(colors.container)
                     .border(
                         width = 1.dp,
                         color = colors.line.copy(alpha = colors.lineAlpha),
@@ -164,9 +168,7 @@ fun FullScreenMusicPlayer(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) {
-                        // Absorb tap on album art
-                    },
+                    ) { },
                 contentAlignment = Alignment.Center
             ) {
                 if (artworkBitmap != null) {
@@ -177,12 +179,25 @@ fun FullScreenMusicPlayer(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Outlined.MusicNote,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(80.dp)
+                    OrionSpinner(
+                        polygon = OrionShapes.Cookie9Sided,
+                        color = audioAccent.copy(alpha = 0.14f),
+                        size = 210.dp
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(OrionShapes.Cookie6Shape)
+                            .background(audioBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MusicNote,
+                            contentDescription = null,
+                            tint = audioFg,
+                            modifier = Modifier.size(46.dp)
+                        )
+                    }
                 }
             }
 
@@ -218,7 +233,7 @@ fun FullScreenMusicPlayer(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Scrubber: Continuous track using ExpressiveSlider with tabular numerals
+            // Scrubber
             var isDragging by remember { mutableStateOf(false) }
             var dragProgress by remember { mutableFloatStateOf(0f) }
 
@@ -270,7 +285,7 @@ fun FullScreenMusicPlayer(
 
             Spacer(modifier = Modifier.weight(0.6f))
 
-            // Transport Controls: Skip Previous / Play-Pause / Skip Next
+            // Orion Circular Transport Controls
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -278,47 +293,61 @@ fun FullScreenMusicPlayer(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CookieIconButton(
-                    onClick = {
-                        haptics.tap()
-                        onAction(AppAction.PlayPreviousAudio)
-                    },
-                    icon = Icons.Default.SkipPrevious,
-                    bgColor = colors.card,
-                    iconTint = colors.text,
-                    description = stringResource(R.string.previous_track),
-                    size = 58.dp,
-                    iconSize = 28.dp,
-                    lobes = 8
-                )
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .orionSpringClick(CircleShape, pressedScale = 0.92f) {
+                            haptics.tap()
+                            onAction(AppAction.PlayPreviousAudio)
+                        }
+                        .background(colors.card, CircleShape)
+                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = stringResource(R.string.previous_track),
+                        tint = colors.text,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
 
-                CookieIconButton(
-                    onClick = {
-                        haptics.tap()
-                        onAction(AppAction.ToggleAudioPlayback)
-                    },
-                    icon = if (state.isAudioPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    bgColor = colors.accent,
-                    iconTint = colors.ink,
-                    description = if (state.isAudioPlaying) stringResource(R.string.pause) else stringResource(R.string.play),
-                    size = 78.dp,
-                    iconSize = 38.dp,
-                    lobes = 10
-                )
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .orionSpringClick(CircleShape, pressedScale = 0.93f) {
+                            haptics.tap()
+                            onAction(AppAction.ToggleAudioPlayback)
+                        }
+                        .background(colors.accent, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (state.isAudioPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (state.isAudioPlaying) stringResource(R.string.pause) else stringResource(R.string.play),
+                        tint = colors.ink,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
 
-                CookieIconButton(
-                    onClick = {
-                        haptics.tap()
-                        onAction(AppAction.PlayNextAudio)
-                    },
-                    icon = Icons.Default.SkipNext,
-                    bgColor = colors.card,
-                    iconTint = colors.text,
-                    description = stringResource(R.string.next_track),
-                    size = 58.dp,
-                    iconSize = 28.dp,
-                    lobes = 8
-                )
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .orionSpringClick(CircleShape, pressedScale = 0.92f) {
+                            haptics.tap()
+                            onAction(AppAction.PlayNextAudio)
+                        }
+                        .background(colors.card, CircleShape)
+                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = stringResource(R.string.next_track),
+                        tint = colors.text,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.weight(0.5f))

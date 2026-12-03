@@ -116,7 +116,7 @@
     <string name="scanning_progress">СКАНИРОВАНИЕ...</string>
     <string name="path_label">ПУТЬ</string>
     <string name="downloading_file">Загрузка файла...</string>
-    <string name="app_name_title">MFile Manager</string>
+    <string name="app_name_title">Filo</string>
     <string name="app_subtitle">Выразительный файловый менеджер</string>
     <string name="create_action">Создать</string>
     <string name="device_storage_label">Память устройства</string>
@@ -205,7 +205,7 @@
     <string name="grid_columns_value">%1$d</string>
     <string name="bin_retention_title">Корзина (%1$d %2$s)</string>
     <string name="bin_retention_desc">Файлы удаляются через %1$d %2$s</string>
-    <string name="app_name_brand">Ripple Files</string>
+    <string name="app_name_brand">Filo</string>
     <string name="app_tagline">Every file, in flow.</string>
     <string name="developer_name">GokuCruz</string>
     <string name="developer_email">gokulsb009@gmail.com</string>
@@ -216,8 +216,8 @@
     <string name="provider_ftp">FTP</string>
     <string name="provider_sftp">SFTP</string>
     <string name="version_label">Версия %1$s</string>
-    <string name="about_app_title">О Ripple Files</string>
-    <string name="app_description">Ripple Files — это современный, мощный и красиво оформленный файловый менеджер для Android.</string>
+    <string name="about_app_title">О Filo</string>
+    <string name="app_description">Filo — это современный, мощный и красиво оформленный файловый менеджер для Android.</string>
     <string name="developer_label">Разработчик</string>
     <string name="lead_developer_title">Ведущий Разработчик</string>
     <string name="made_with_love">Сделано с ❤️ в Индии</string>
@@ -324,8 +324,8 @@
     <string name="add_action">+ Добавить</string>
     <string name="clear_action">Очистить</string>
     <string name="create_title">Создать</string>
-    <string name="app_name">Ripple Files · Файловый менеджер</string>
-    <string name="launcher_name">Ripple Files\nФайловый менеджер</string>
+    <string name="app_name">Filo</string>
+    <string name="launcher_name">Filo</string>
     <string name="settings_music_player">Музыкальный плеер</string>
     <string name="settings_music_player_desc">Настройки воспроизведения и мини-плеера</string>
     <string name="settings_mini_player_auto_close">Автозакрытие после паузы</string>

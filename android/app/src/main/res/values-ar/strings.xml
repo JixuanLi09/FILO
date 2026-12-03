@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Ripple Files · مدير الملفات</string>
-    <string name="launcher_name">Ripple Files\nمدير الملفات</string>
+    <string name="app_name">Filo</string>
+    <string name="launcher_name">Filo</string>
     <string name="cancel">إلغاء</string>
     <string name="back">رجوع</string>
     <string name="select_all">تحديد الكل</string>
@@ -121,7 +121,7 @@
     <string name="scanning_progress">جارٍ الفحص…</string>
     <string name="path_label">المسار</string>
     <string name="downloading_file">جارٍ تنزيل الملف…</string>
-    <string name="app_name_title">Ripple Files</string>
+    <string name="app_name_title">Filo</string>
     <string name="app_subtitle">مدير ملفات سريع وحديث وآمن</string>
     <string name="create_action">إنشاء</string>
     <string name="device_storage_label">ذاكرة الجهاز</string>
@@ -218,7 +218,7 @@
     <string name="grid_columns_value">%1$d أعمدة</string>
     <string name="bin_retention_title">مدة الاحتفاظ بالملفات</string>
     <string name="bin_retention_desc">سيتم حذف الملفات الأقدم من هذه المدة نهائياً</string>
-    <string name="app_name_brand">Ripple Files</string>
+    <string name="app_name_brand">Filo</string>
     <string name="app_tagline">مدير ملفات عصري وسريع</string>
     <string name="developer_name">Gokul K</string>
     <string name="developer_email">gokul@ripplefiles.app</string>
@@ -234,7 +234,7 @@
     <string name="developer_label">المطور</string>
     <string name="lead_developer_title">المطور الرئيسي والمصمم</string>
     <string name="made_with_love">صُنع بكل شغف لتقديم تجربة رائعة.</string>
-    <string name="copyright_notice">© 2026 Ripple Files. جميع الحقوق محفوظة.</string>
+    <string name="copyright_notice">© 2026 Filo. جميع الحقوق محفوظة.</string>
     <string name="paste_here">لصق هنا</string>
     <string name="status_and_filename">%1$s %2$s</string>
     <string name="into_target">إلى %1$s</string>

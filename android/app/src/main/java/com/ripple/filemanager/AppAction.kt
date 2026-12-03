@@ -6,7 +6,7 @@ import com.ripple.filemanager.data.sftp.SftpConnection
 import com.ripple.filemanager.data.core.TransferMode
 import com.ripple.filemanager.data.core.ConflictResolution
 
-enum class AuthReason { OPEN_FILE, LOCK_FILE, UNLOCK_FILE }
+enum class AuthReason { OPEN_FILE, LOCK_FILE, UNLOCK_FILE, OPEN_VAULT }
 
 sealed class AppAction {
     // Navigation & View State
@@ -31,6 +31,17 @@ sealed class AppAction {
     data class ResolveHideConflict(val resolution: com.ripple.filemanager.data.core.ConflictResolution) : AppAction()
     object DismissHideConflict : AppAction()
     
+    // Vault & App Lock
+    object MoveSelectedToVault : AppAction()
+    object RequestOpenVault : AppAction()
+    data class SetVaultScreenVisible(val visible: Boolean) : AppAction()
+    object RefreshVault : AppAction()
+    data class RestoreVaultFiles(val encodedNames: List<String>) : AppAction()
+    data class PermanentlyDeleteVaultFiles(val encodedNames: List<String>) : AppAction()
+    data class SetAppLockEnabled(val enabled: Boolean) : AppAction()
+    data class UnlockApp(val password: String?) : AppAction()
+    object LockApp : AppAction()
+
     // File Selection
     object ClearSelection : AppAction()
     data class ToggleSelection(val id: Int) : AppAction()

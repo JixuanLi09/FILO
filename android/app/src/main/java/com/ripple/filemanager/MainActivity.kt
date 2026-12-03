@@ -43,6 +43,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private var isFirstResume = true
+    private var wentToBackgroundAt = 0L
 
     override fun attachBaseContext(newBase: android.content.Context) {
         val prefs = newBase.getSharedPreferences("sift_prefs", android.content.Context.MODE_PRIVATE)
@@ -166,7 +167,19 @@ class MainActivity : FragmentActivity() {
                         add(com.ripple.filemanager.ui.DocumentThumbnailFetcher.Factory())
                         add(com.ripple.filemanager.ui.DocumentThumbnailFetcher.UriFactory())
                     }
-                    .crossfade(true)
+                    .memoryCache {
+                        coil.memory.MemoryCache.Builder(applicationContext)
+                            .maxSizePercent(0.25)
+                            .build()
+                    }
+                    .diskCache {
+                        coil.disk.DiskCache.Builder()
+                            .directory(applicationContext.cacheDir.resolve("image_cache"))
+                            .maxSizeBytes(128L * 1024L * 1024L)
+                            .build()
+                    }
+                    .allowRgb565(true)
+                    .crossfade(false)
                     .build()
             }
         } catch (e: Exception) {
@@ -342,6 +355,15 @@ class MainActivity : FragmentActivity() {
                         is AppAction.AuthSuccess -> viewModel.authSuccess(action.reason, action.path, action.fileId, action.folderName, action.password)
                         is AppAction.UpdateGlobalPassword -> viewModel.updateGlobalPassword(action.oldPassword, action.newPassword)
                         is AppAction.SetBiometricEnabled -> viewModel.setBiometricEnabled(action.enabled)
+                        is AppAction.SetAppLockEnabled -> viewModel.setAppLockEnabled(action.enabled)
+                        is AppAction.UnlockApp -> viewModel.unlockApp(action.password)
+                        is AppAction.LockApp -> viewModel.lockAppIfEnabled()
+                        is AppAction.MoveSelectedToVault -> viewModel.moveSelectedToVault()
+                        is AppAction.RequestOpenVault -> viewModel.requestOpenVault()
+                        is AppAction.SetVaultScreenVisible -> viewModel.setVaultScreenVisible(action.visible)
+                        is AppAction.RefreshVault -> viewModel.loadVaultFiles()
+                        is AppAction.RestoreVaultFiles -> viewModel.restoreVaultFiles(action.encodedNames)
+                        is AppAction.PermanentlyDeleteVaultFiles -> viewModel.permanentlyDeleteVaultFiles(action.encodedNames)
                         is AppAction.ToggleHapticsMaster -> viewModel.toggleHapticsMaster(action.enabled)
                         is AppAction.ToggleHapticsOption -> viewModel.toggleHapticsOption(action.key, action.enabled)
                         is AppAction.CycleDualPaneMode -> viewModel.cycleDualPaneMode()
@@ -425,6 +447,24 @@ class MainActivity : FragmentActivity() {
                     viewModel.handleOpenFileFromIntent(uri, intent.type)
                 }
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (wentToBackgroundAt > 0L) {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - wentToBackgroundAt
+            wentToBackgroundAt = 0L
+            if (elapsed > 2000L) {
+                viewModel.lockAppIfEnabled()
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            wentToBackgroundAt = android.os.SystemClock.elapsedRealtime()
         }
     }
 

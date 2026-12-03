@@ -3,14 +3,15 @@ package com.ripple.filemanager.ui.expressive
 import android.os.Environment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -27,17 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ripple.filemanager.R
 import com.ripple.filemanager.data.share.IncomingSharePrompt
-import com.ripple.filemanager.data.share.SharedIncomingFile
+import com.ripple.filemanager.ui.ExpressiveCircularLoader
 import com.ripple.filemanager.ui.FolderPickerDialog
 import com.ripple.filemanager.ui.theme.LocalAppFont
 import java.io.File
 
-/**
- * Dedicated "Save to Ripple Files" bottom sheet displayed when receiving shared files:
- * - Lists incoming file(s) with metadata (name, size, type).
- * - Allows picking destination folder (quick chips: Downloads, Documents, Pictures, Storage + full folder picker).
- * - Confirms saving files directly into the destination with duplicate avoidance and media scanning.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SaveToRippleSheet(
@@ -87,201 +82,121 @@ fun SaveToRippleSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = {
-            if (!prompt.isSaving) onDismiss()
-        },
+        onDismissRequest = { if (!prompt.isSaving) onDismiss() },
         sheetState = sheetState,
         dragHandle = null,
         containerColor = colors.container,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.container)
                 .navigationBarsPadding()
-                .padding(bottom = 20.dp),
+                .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            // Drag handle
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 16.dp)
-                    .width(40.dp)
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .width(36.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.muted.copy(alpha = 0.4f))
+                    .clip(CircleShape)
+                    .background(colors.muted.copy(alpha = 0.35f))
                     .align(Alignment.CenterHorizontally)
             )
 
-            // Header Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val headerIcon = if (isSingleFile && singleFile != null) {
-                    getFileCategoryIcon(singleFile.type)
-                } else {
-                    Icons.Outlined.SaveAlt
-                }
+            OrionSheetTitle(
+                title = "Save to Filo",
+                subtitle = if (isSingleFile) "1 incoming file ($totalSizeFormatted)" else "${files.size} incoming files ($totalSizeFormatted)",
+                icon = if (isSingleFile && singleFile != null) getFileCategoryIcon(singleFile.type) else Icons.Outlined.SaveAlt,
+                accent = if (isSingleFile && singleFile != null) ExpressiveColors.categorySemantic(singleFile.type) else ExpressiveColors.OrionTeal
+            )
 
-                val headerBg = if (isSingleFile && singleFile != null) {
-                    ExpressiveTokens.categoryPastel(singleFile.type)
-                } else {
-                    ExpressiveTokens.PastelTeal
-                }
+            Spacer(modifier = Modifier.height(10.dp))
 
-                CookieIcon(
-                    icon = headerIcon,
-                    bgColor = headerBg,
-                    iconTint = ExpressiveTokens.OnPastel,
-                    size = 48.dp,
-                    lobes = 8
-                )
-
-                Spacer(modifier = Modifier.width(16.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Save to Ripple Files",
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.text
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (isSingleFile) "1 incoming file" else "${files.size} incoming files",
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Body Card: Single file preview or multi-file list
             if (isSingleFile && singleFile != null) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(colors.card)
-                        .border(1.dp, colors.line, RoundedCornerShape(20.dp))
-                        .padding(16.dp)
+                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(20.dp))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CookieIcon(
-                            icon = getFileCategoryIcon(singleFile.type),
-                            bgColor = ExpressiveTokens.categoryPastel(singleFile.type),
-                            iconTint = ExpressiveTokens.OnPastel,
-                            size = 42.dp,
-                            lobes = 8
+                    OrionTonalIcon(
+                        icon = getFileCategoryIcon(singleFile.type),
+                        accent = ExpressiveColors.categorySemantic(singleFile.type),
+                        size = 42.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = singleFile.name,
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = singleFile.name,
-                                fontFamily = LocalAppFont.current,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            val typeLabel = singleFile.mimeType ?: singleFile.type.uppercase()
-                            Text(
-                                text = "${singleFile.formattedSize} · $typeLabel",
-                                fontFamily = LocalAppFont.current,
-                                fontSize = 12.sp,
-                                color = colors.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val typeLabel = singleFile.mimeType ?: singleFile.type.uppercase()
+                        Text(
+                            text = "${singleFile.formattedSize} · $typeLabel",
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 12.sp,
+                            color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             } else {
-                // Multi-file summary and scrollable items
-                Box(
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(colors.card)
-                        .border(1.dp, colors.line, RoundedCornerShape(20.dp))
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .heightIn(max = 160.dp)
+                        .padding(horizontal = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Column {
+                    itemsIndexed(files) { index, file ->
+                        val shape = orionSegmentedShape(index, files.size, outerRadius = 18.dp, innerRadius = 6.dp)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${files.size} files ($totalSizeFormatted)",
-                                fontFamily = LocalAppFont.current,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.text
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 140.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .clip(shape)
+                                .background(colors.card)
+                                .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 0.6f), shape)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            items(files) { file ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(colors.container)
-                                        .border(1.dp, colors.line.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = getFileCategoryIcon(file.type),
-                                        contentDescription = null,
-                                        tint = colors.muted,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = file.name,
-                                        fontFamily = LocalAppFont.current,
-                                        fontSize = 12.5.sp,
-                                        color = colors.text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = file.formattedSize,
-                                        fontFamily = LocalAppFont.current,
-                                        fontSize = 11.sp,
-                                        color = colors.muted
-                                    )
-                                }
-                            }
+                            Icon(
+                                imageVector = getFileCategoryIcon(file.type),
+                                contentDescription = null,
+                                tint = ExpressiveColors.categorySemantic(file.type),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = file.name,
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = file.formattedSize,
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 11.sp,
+                                color = colors.muted
+                            )
                         }
                     }
                 }
@@ -289,7 +204,6 @@ fun SaveToRippleSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Destination Folder Card
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -306,35 +220,32 @@ fun SaveToRippleSheet(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Current selected folder pill
                 val isStorageRoot = selectedPath == Environment.getExternalStorageDirectory().absolutePath
                 val folderDisplayName = if (isStorageRoot) "Internal Storage" else File(selectedPath).name.ifEmpty { "Internal Storage" }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.card)
-                        .border(1.dp, colors.line, RoundedCornerShape(16.dp))
-                        .clickable {
+                        .orionSpringClick(RoundedCornerShape(18.dp)) {
                             haptics.tap()
                             showFolderPicker = true
                         }
+                        .background(colors.card)
+                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(18.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Folder,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(24.dp)
+                    OrionTonalIcon(
+                        icon = Icons.Outlined.Folder,
+                        accent = colors.accent,
+                        size = 38.dp
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = folderDisplayName,
                             fontFamily = LocalAppFont.current,
-                            fontSize = 14.sp,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.text,
                             maxLines = 1,
@@ -343,7 +254,7 @@ fun SaveToRippleSheet(
                         Text(
                             text = selectedPath,
                             fontFamily = LocalAppFont.current,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             color = colors.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -354,14 +265,13 @@ fun SaveToRippleSheet(
                         text = "Change",
                         fontFamily = LocalAppFont.current,
                         fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         color = colors.accent
                     )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Quick destination chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -370,73 +280,31 @@ fun SaveToRippleSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     quickDestinations.forEach { (name, path, icon) ->
-                        val isSelected = selectedPath == path
-                        val chipBg = if (isSelected) colors.accent.copy(alpha = 0.22f) else colors.card
-                        val chipBorder = if (isSelected) colors.accent else colors.line.copy(alpha = 0.4f)
-                        val chipContentColor = if (isSelected) colors.accent else colors.text
-
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(chipBg)
-                                .border(1.dp, chipBorder, RoundedCornerShape(12.dp))
-                                .clickable {
-                                    haptics.tap()
-                                    selectedPath = path
-                                }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = chipContentColor,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = name,
-                                fontFamily = LocalAppFont.current,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = chipContentColor
-                            )
-                        }
-                    }
-
-                    // Browse custom folder chip
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.card)
-                            .border(1.dp, colors.line.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                            .clickable {
+                        OrionChoicePill(
+                            selected = selectedPath == path,
+                            label = name,
+                            icon = icon,
+                            onClick = {
                                 haptics.tap()
-                                showFolderPicker = true
+                                selectedPath = path
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FolderOpen,
-                            contentDescription = null,
-                            tint = colors.muted,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Browse...",
-                            fontFamily = LocalAppFont.current,
-                            fontSize = 12.sp,
-                            color = colors.muted
                         )
                     }
+
+                    OrionChoicePill(
+                        selected = false,
+                        label = "Browse…",
+                        icon = Icons.Outlined.FolderOpen,
+                        onClick = {
+                            haptics.tap()
+                            showFolderPicker = true
+                        }
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            // Action Buttons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -444,7 +312,6 @@ fun SaveToRippleSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Cancel button
                 Button(
                     onClick = {
                         haptics.tap()
@@ -454,7 +321,7 @@ fun SaveToRippleSheet(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.card,
                         contentColor = colors.text
@@ -468,7 +335,6 @@ fun SaveToRippleSheet(
                     )
                 }
 
-                // Save button
                 Button(
                     onClick = {
                         haptics.tap()
@@ -478,17 +344,17 @@ fun SaveToRippleSheet(
                     modifier = Modifier
                         .weight(1.4f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.ink
                     )
                 ) {
                     if (prompt.isSaving) {
-                        CircularProgressIndicator(
+                        ExpressiveCircularLoader(
                             color = colors.ink,
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp
+                            size = 20.dp,
+                            strokeWidth = 2.5.dp
                         )
                     } else {
                         Icon(
@@ -519,6 +385,6 @@ private fun getFileCategoryIcon(type: String): ImageVector {
         "doc" -> Icons.Outlined.Description
         "apk" -> Icons.Default.Android
         "archive" -> Icons.Outlined.FolderZip
-        else -> Icons.Outlined.InsertDriveFile
+        else -> Icons.AutoMirrored.Outlined.InsertDriveFile
     }
 }

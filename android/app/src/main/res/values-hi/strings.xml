@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Ripple Files · फ़ाइल प्रबंधक</string>
-    <string name="launcher_name">Ripple Files\nफ़ाइल प्रबंधक</string>
+    <string name="app_name">Filo</string>
+    <string name="launcher_name">Filo</string>
     <string name="cancel">रद्द करें</string>
     <string name="back">वापस</string>
     <string name="select_all">सभी चुनें</string>
@@ -121,7 +121,7 @@
     <string name="scanning_progress">स्कैन हो रहा है…</string>
     <string name="path_label">पथ</string>
     <string name="downloading_file">फ़ाइल डाउनलोड हो रही है…</string>
-    <string name="app_name_title">Ripple Files</string>
+    <string name="app_name_title">Filo</string>
     <string name="app_subtitle">तेज़, सुरक्षित और सुंदर फ़ाइल प्रबंधक</string>
     <string name="create_action">बनाएँ</string>
     <string name="device_storage_label">डिवाइस मेमोरी</string>
@@ -218,7 +218,7 @@
     <string name="grid_columns_value">%1$d कॉलम</string>
     <string name="bin_retention_title">कचरा अवधारण समय</string>
     <string name="bin_retention_desc">इस अवधि के बाद फ़ाइलें हमेशा के लिए हट जाएँगी</string>
-    <string name="app_name_brand">Ripple Files</string>
+    <string name="app_name_brand">Filo</string>
     <string name="app_tagline">आधुनिक और सशक्त फ़ाइल प्रबंधक</string>
     <string name="developer_name">Gokul K</string>
     <string name="developer_email">gokul@ripplefiles.app</string>
@@ -234,7 +234,7 @@
     <string name="developer_label">डेवलपर</string>
     <string name="lead_developer_title">प्रमुख डेवलपर और डिज़ाइनर</string>
     <string name="made_with_love">बेहतर सॉफ़्टवेयर के लिए प्यार से निर्मित।</string>
-    <string name="copyright_notice">© 2026 Ripple Files. सर्वाधिकार सुरक्षित।</string>
+    <string name="copyright_notice">© 2026 Filo. सर्वाधिकार सुरक्षित।</string>
     <string name="paste_here">यहाँ चिपकाएँ</string>
     <string name="status_and_filename">%1$s %2$s</string>
     <string name="into_target">→ %1$s</string>

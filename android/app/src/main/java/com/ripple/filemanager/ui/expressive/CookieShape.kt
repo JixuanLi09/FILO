@@ -1,6 +1,7 @@
 package com.ripple.filemanager.ui.expressive
 
 import android.content.Context
+import android.graphics.Matrix
 import android.util.LruCache
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,9 +12,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.circle
+import androidx.graphics.shapes.star
+import androidx.graphics.shapes.toPath
 import com.ripple.filemanager.IconShapeType
 import kotlin.math.abs
 import kotlin.math.cos
@@ -23,9 +31,6 @@ import kotlin.math.sin
 
 /**
  * A scalloped "cookie" shape with soft lobes.
- *
- * @param lobes Number of scallops (6–12)
- * @param amplitude Scallop depth (0.0–0.15; default 0.07)
  */
 class CookieShape(
     val lobes: Int = 8,
@@ -47,7 +52,6 @@ class CookieShape(
         val path = Path()
         val cx = size.width / 2f
         val cy = size.height / 2f
-        // Divide by (1f + amplitude) so scallop peaks at cos == 1 never exceed the bounding box
         val rx = (size.width / 2f) / (1f + amplitude)
         val ry = (size.height / 2f) / (1f + amplitude)
         val steps = lobes * 12
@@ -76,8 +80,6 @@ class CookieShape(
 
 /**
  * Superellipse shape |x/a|^n + |y/b|^n = 1
- * iOS app-icon curvature: n ≈ 5.0f
- * Samsung One UI curvature: n ≈ 3.2f
  */
 class SuperellipseShape(
     val n: Float = 5f,
@@ -126,26 +128,176 @@ class SuperellipseShape(
     override fun hashCode(): Int = n.hashCode()
 }
 
+/**
+ * Compose [Shape] wrapper around an androidx.graphics.shapes [RoundedPolygon] (normalized to [-1..1] or [0..1]).
+ */
+class RoundedPolygonShape(
+    private val polygon: RoundedPolygon
+) : Shape {
+    private val outlineCache = LruCache<Long, Outline>(16)
+
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        if (size.width <= 0f || size.height <= 0f) {
+            return Outline.Rectangle(androidx.compose.ui.geometry.Rect.Zero)
+        }
+        val key = (size.width.toRawBits().toLong() shl 32) or (size.height.toRawBits().toLong() and 0xFFFFFFFFL)
+        outlineCache.get(key)?.let { return it }
+
+        val bounds = polygon.calculateBounds()
+        val bw = (bounds[2] - bounds[0]).coerceAtLeast(0.001f)
+        val bh = (bounds[3] - bounds[1]).coerceAtLeast(0.001f)
+        val path = android.graphics.Path()
+        polygon.toPath(path)
+        val matrix = Matrix().apply {
+            postTranslate(-bounds[0], -bounds[1])
+            postScale(size.width / bw, size.height / bh)
+        }
+        path.transform(matrix)
+        val outline = Outline.Generic(path.asComposePath())
+        outlineCache.put(key, outline)
+        return outline
+    }
+}
+
+class MorphPolygonShape(
+    private val morph: Morph,
+    private val progress: Float
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        if (size.width <= 0f || size.height <= 0f) {
+            return Outline.Rectangle(androidx.compose.ui.geometry.Rect.Zero)
+        }
+        val path = android.graphics.Path()
+        morph.toPath(progress, path)
+        val matrix = Matrix().apply {
+            // Normalized polygons returned from RoundedPolygon.circle / star occupy [-1..1]
+            postTranslate(1f, 1f)
+            postScale(size.width / 2f, size.height / 2f)
+        }
+        path.transform(matrix)
+        return Outline.Generic(path.asComposePath())
+    }
+}
+
+/**
+ * Orion-Store style expressive polygonal shapes backed by androidx.graphics:graphics-shapes.
+ */
+object OrionShapes {
+    val CirclePolygon: RoundedPolygon by lazy { RoundedPolygon.circle(numVertices = 12) }
+
+    val Cookie6Sided: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 6,
+            radius = 1f,
+            innerRadius = 0.82f,
+            rounding = CornerRounding(0.28f),
+            innerRounding = CornerRounding(0.24f)
+        )
+    }
+
+    val Cookie9Sided: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 9,
+            radius = 1f,
+            innerRadius = 0.84f,
+            rounding = CornerRounding(0.26f),
+            innerRounding = CornerRounding(0.22f)
+        )
+    }
+
+    val Cookie12Sided: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 12,
+            radius = 1f,
+            innerRadius = 0.86f,
+            rounding = CornerRounding(0.22f),
+            innerRounding = CornerRounding(0.20f)
+        )
+    }
+
+    val Sunny: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 8,
+            radius = 1f,
+            innerRadius = 0.78f,
+            rounding = CornerRounding(0.22f),
+            innerRounding = CornerRounding(0.18f)
+        )
+    }
+
+    val Clover4Leaf: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 4,
+            radius = 1f,
+            innerRadius = 0.68f,
+            rounding = CornerRounding(0.42f),
+            innerRounding = CornerRounding(0.15f)
+        )
+    }
+
+    val Pentagon: RoundedPolygon by lazy {
+        RoundedPolygon(
+            numVertices = 5,
+            radius = 1f,
+            rounding = CornerRounding(0.24f)
+        )
+    }
+
+    val Flower: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 7,
+            radius = 1f,
+            innerRadius = 0.76f,
+            rounding = CornerRounding(0.32f),
+            innerRounding = CornerRounding(0.16f)
+        )
+    }
+
+    val Gem: RoundedPolygon by lazy {
+        RoundedPolygon(
+            numVertices = 6,
+            radius = 1f,
+            rounding = CornerRounding(0.20f)
+        )
+    }
+
+    val BlobPolygons: List<RoundedPolygon> by lazy {
+        listOf(Cookie9Sided, Sunny, Clover4Leaf, Cookie6Sided, Pentagon, Flower, Gem)
+    }
+
+    val Cookie6Shape: Shape by lazy { RoundedPolygonShape(Cookie6Sided) }
+    val Cookie9Shape: Shape by lazy { RoundedPolygonShape(Cookie9Sided) }
+    val Cookie12Shape: Shape by lazy { RoundedPolygonShape(Cookie12Sided) }
+    val SunnyShape: Shape by lazy { RoundedPolygonShape(Sunny) }
+    val Clover4Shape: Shape by lazy { RoundedPolygonShape(Clover4Leaf) }
+    val PentagonShape: Shape by lazy { RoundedPolygonShape(Pentagon) }
+    val FlowerShape: Shape by lazy { RoundedPolygonShape(Flower) }
+    val GemShape: Shape by lazy { RoundedPolygonShape(Gem) }
+
+    private val polygonShapeCache = HashMap<RoundedPolygon, Shape>()
+    fun shapeOf(polygon: RoundedPolygon): Shape =
+        polygonShapeCache.getOrPut(polygon) { RoundedPolygonShape(polygon) }
+}
+
 /** Stable lobe count (6–12) from a name hash. */
 fun cookieLobesForName(name: String): Int {
     val hash = abs(name.hashCode())
     return 6 + (hash % 7)
 }
 
-/**
- * In-memory session holder for the Auto icon shape.
- * Picks one of the fixed shapes at random on launch/session start.
- * Held in memory for the duration of the app session.
- */
 object AutoIconShapeSession {
     @Volatile
     var sessionAutoShape: IconShapeType = IconShapeType.fixedShapes.random()
         private set
 
-    /**
-     * Re-rolls a new random shape, guaranteed to be different from the previous one (if >1 candidate),
-     * and persists the last chosen auto shape in SharedPreferences.
-     */
     fun refresh(context: Context): IconShapeType {
         val prefs = context.getSharedPreferences("sift_prefs", Context.MODE_PRIVATE)
         val last = prefs.getString("last_auto_shape", null)

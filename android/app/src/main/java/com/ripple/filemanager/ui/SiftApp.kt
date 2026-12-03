@@ -193,8 +193,8 @@ fun SiftApp(
     ) {
         val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
         val drawerScope = rememberCoroutineScope()
-        var showAboutScreen by remember { mutableStateOf(false) }
         var returnToCleanerOnCategoryBack by remember { mutableStateOf(false) }
+        var returnToSettingsOnCategoryBack by remember { mutableStateOf(false) }
 
         var trashIconCenter by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         var trashPulse by remember { mutableStateOf(false) }
@@ -234,11 +234,14 @@ fun SiftApp(
             }
         }
 
-        if (state.authRequestReason != null && state.authRequestPath != null) {
+        if (!state.isAppLocked && state.authRequestReason != null && state.authRequestPath != null) {
             AuthDialog(
+                reason = state.authRequestReason,
                 errorMessage = state.authErrorMessage,
+                isBiometricEnabled = state.isBiometricEnabled,
+                isDefaultPassword = state.isDefaultLockPassword,
                 onDismiss = { onAction(AppAction.CancelAuth) },
-                onConfirm = { password -> 
+                onConfirm = { password ->
                     onAction(AppAction.AuthSuccess(
                         reason = state.authRequestReason,
                         path = state.authRequestPath,
@@ -251,7 +254,7 @@ fun SiftApp(
             )
         }
 
-        val isAppReducedMotion = com.ripple.filemanager.ui.expressive.ExpressiveMotion.isReducedMotion()
+        val isAppReducedMotion = com.ripple.filemanager.ui.expressive.LocalReducedMotion.current
         val modalEnter = if (isAppReducedMotion) {
             fadeIn(androidx.compose.animation.core.snap())
         } else {
@@ -265,6 +268,7 @@ fun SiftApp(
             fadeOut(animationSpec = androidx.compose.animation.core.tween(150, easing = androidx.compose.animation.core.LinearEasing))
         }
 
+        Box(modifier = Modifier.fillMaxSize()) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {
@@ -272,8 +276,7 @@ fun SiftApp(
                     state = state,
                     onAction = onAction,
                     cornerRoundness = state.cornerRoundness,
-                    onCloseDrawer = { drawerScope.launch { drawerState.close() } },
-                    onShowAbout = { showAboutScreen = true }
+                    onCloseDrawer = { drawerScope.launch { drawerState.close() } }
                 )
             }
         ) {
@@ -286,17 +289,18 @@ fun SiftApp(
             com.ripple.filemanager.ui.expressive.RippleBackground(modifier = Modifier.fillMaxSize())
 
             val currentScreen = when {
-                showAboutScreen -> "about"
-                state.showSettingsScreen -> "settings"
                 state.showTrashScreen -> "trash"
                 state.showCleanerScreen -> "cleaner"
+                state.showVaultScreen -> "vault"
+                state.showSettingsScreen -> "settings"
                 else -> state.location
             }
-            val isModalScreen = currentScreen in setOf("cleaner", "trash", "settings", "about")
+            val isModalScreen = currentScreen in setOf("cleaner", "trash", "settings", "vault")
 
             if (isWideScreen) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     Sidebar(
+                        state = state,
                         currentLocation = state.location,
                         cornerRoundness = state.cornerRoundness,
                         onLocationSelected = { 
@@ -314,9 +318,10 @@ fun SiftApp(
                         onDrawerOpen = { drawerScope.launch { drawerState.open() } },
                         returnToCleanerOnCategoryBack = returnToCleanerOnCategoryBack,
                         onResetReturnToCleaner = { returnToCleanerOnCategoryBack = false },
-                        showAboutScreen = showAboutScreen,
-                        onCloseAbout = { showAboutScreen = false },
                         onSetReturnToCleaner = { returnToCleanerOnCategoryBack = it },
+                        returnToSettingsOnCategoryBack = returnToSettingsOnCategoryBack,
+                        onResetReturnToSettings = { returnToSettingsOnCategoryBack = false },
+                        onSetReturnToSettings = { returnToSettingsOnCategoryBack = it },
                         modifier = Modifier.weight(1f)
                     )
                     if (state.selectedFiles.isNotEmpty()) {
@@ -325,7 +330,7 @@ fun SiftApp(
                             file = file,
                             cornerRoundness = state.cornerRoundness,
                             onClose = { onAction(AppAction.ClearSelection) },
-                            modifier = Modifier.width(320.dp).background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f))
+                            modifier = Modifier.width(320.dp).background(ExpressiveTheme.colors.container.copy(alpha = 0.7f))
                         )
                     }
                 }
@@ -338,9 +343,10 @@ fun SiftApp(
                         onDrawerOpen = { drawerScope.launch { drawerState.open() } },
                         returnToCleanerOnCategoryBack = returnToCleanerOnCategoryBack,
                         onResetReturnToCleaner = { returnToCleanerOnCategoryBack = false },
-                        showAboutScreen = showAboutScreen,
-                        onCloseAbout = { showAboutScreen = false },
                         onSetReturnToCleaner = { returnToCleanerOnCategoryBack = it },
+                        returnToSettingsOnCategoryBack = returnToSettingsOnCategoryBack,
+                        onResetReturnToSettings = { returnToSettingsOnCategoryBack = false },
+                        onSetReturnToSettings = { returnToSettingsOnCategoryBack = it },
                         modifier = Modifier.fillMaxSize()
                     )
                     var fabMenuExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -352,9 +358,9 @@ fun SiftApp(
                         fabMenuExpanded = false
                     }
 
-                    val animEnabled = android.animation.ValueAnimator.getDurationScale() > 0f
+                    val animEnabled = !com.ripple.filemanager.ui.expressive.LocalReducedMotion.current
 
-                    val scrimAlpha by androidx.compose.animation.core.animateFloatAsState(
+                    val scrimAlphaState = androidx.compose.animation.core.animateFloatAsState(
                         targetValue = if (fabMenuExpanded && !isModalScreen) 0.35f else 0f,
                         animationSpec = if (animEnabled) androidx.compose.animation.core.tween(if (fabMenuExpanded) 180 else 150) else androidx.compose.animation.core.snap(),
                         label = "scrim_alpha"
@@ -362,7 +368,7 @@ fun SiftApp(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = scrimAlpha }
+                            .graphicsLayer { alpha = scrimAlphaState.value }
                             .background(androidx.compose.ui.graphics.Color.Black)
                             .then(
                                 if (fabMenuExpanded && !isModalScreen) {
@@ -453,74 +459,112 @@ fun SiftApp(
 
                             
                             if (showCreateFolderDialog) {
+                                val colors = ExpressiveTheme.colors
                                 var folderName by remember { mutableStateOf("") }
-                                com.ripple.filemanager.ui.GradientAlertDialog(
+                                GradientAlertDialog(
                                     onDismissRequest = { showCreateFolderDialog = false },
-                                    title = { com.ripple.filemanager.ui.MonoLabel("NEW FOLDER", color = com.ripple.filemanager.ui.theme.SkylineColors.Amber, fontSize = 14) },
+                                    title = {
+                                        Text(
+                                            "New folder",
+                                            fontFamily = LocalAppFont.current,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.text
+                                        )
+                                    },
                                     text = {
                                         OutlinedTextField(
                                             value = folderName,
                                             onValueChange = { folderName = it },
                                             label = { Text(stringResource(R.string.folder_name_label)) },
                                             singleLine = true,
-                                            shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = colors.accent,
+                                                unfocusedBorderColor = colors.line.copy(alpha = 0.5f),
+                                                focusedTextColor = colors.text,
+                                                unfocusedTextColor = colors.text,
+                                                focusedLabelColor = colors.accent,
+                                                unfocusedLabelColor = colors.muted
+                                            )
                                         )
                                     },
                                     confirmButton = {
-                                        TextButton(
+                                        Button(
                                             onClick = {
                                                 if (folderName.isNotBlank()) {
                                                     onAction(AppAction.CreateFolder(folderName))
                                                 }
                                                 showCreateFolderDialog = false
-                                            }
+                                            },
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                                         ) {
-                                            Text(stringResource(R.string.save_action), color = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+                                            Text(stringResource(R.string.save_action), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                                         }
                                     },
                                     dismissButton = {
                                         TextButton(onClick = { haptics.tap(); showCreateFolderDialog = false }) {
-                                            Text(stringResource(R.string.cancel), color = com.ripple.filemanager.ui.theme.SkylineColors.TextDim)
+                                            Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
                                         }
                                     },
-                                    containerColor = com.ripple.filemanager.ui.theme.SkylineColors.Surface,
-                                    shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                                    containerColor = colors.container,
+                                    shape = RoundedCornerShape(28.dp)
                                 )
                             }
                             
                             if (showCreateFileDialog) {
+                                val colors = ExpressiveTheme.colors
                                 var fileName by remember { mutableStateOf("") }
-                                com.ripple.filemanager.ui.GradientAlertDialog(
+                                GradientAlertDialog(
                                     onDismissRequest = { showCreateFileDialog = false },
-                                    title = { com.ripple.filemanager.ui.MonoLabel("NEW FILE", color = com.ripple.filemanager.ui.theme.SkylineColors.Amber, fontSize = 14) },
+                                    title = {
+                                        Text(
+                                            "New file",
+                                            fontFamily = LocalAppFont.current,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.text
+                                        )
+                                    },
                                     text = {
                                         OutlinedTextField(
                                             value = fileName,
                                             onValueChange = { fileName = it },
                                             label = { Text(stringResource(R.string.file_name_label)) },
                                             singleLine = true,
-                                            shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = colors.accent,
+                                                unfocusedBorderColor = colors.line.copy(alpha = 0.5f),
+                                                focusedTextColor = colors.text,
+                                                unfocusedTextColor = colors.text,
+                                                focusedLabelColor = colors.accent,
+                                                unfocusedLabelColor = colors.muted
+                                            )
                                         )
                                     },
                                     confirmButton = {
-                                        TextButton(
+                                        Button(
                                             onClick = {
                                                 if (fileName.isNotBlank()) {
                                                     onAction(AppAction.CreateFile(fileName))
                                                 }
                                                 showCreateFileDialog = false
-                                            }
+                                            },
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                                         ) {
-                                            Text(stringResource(R.string.save_action), color = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+                                            Text(stringResource(R.string.save_action), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                                         }
                                     },
                                     dismissButton = {
                                         TextButton(onClick = { haptics.tap(); showCreateFileDialog = false }) {
-                                            Text(stringResource(R.string.cancel), color = com.ripple.filemanager.ui.theme.SkylineColors.TextDim)
+                                            Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
                                         }
                                     },
-                                    containerColor = com.ripple.filemanager.ui.theme.SkylineColors.Surface,
-                                    shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                                    containerColor = colors.container,
+                                    shape = RoundedCornerShape(28.dp)
                                 )
                             }
                         } // end if (!state.isSelectionMode)
@@ -552,61 +596,95 @@ fun SiftApp(
                 enter = modalEnter,
                 exit = modalExit
             ) {
-                if (state.viewingFile != null) {
-                    if (state.viewingFile!!.type == "image") {
-                        val currentViewing = state.viewingFile!!
-                        val baseImages = state.files.filter { it.type == "image" }
-                        val imageFiles = if (baseImages.none { it.id == currentViewing.id }) listOf(currentViewing) + baseImages else baseImages
-                        val initialIndex = imageFiles.indexOfFirst { it.id == currentViewing.id }.coerceAtLeast(0)
-                        ImageViewerScreen(
-                            files = imageFiles,
-                            initialIndex = initialIndex,
-                            cornerRoundness = state.cornerRoundness,
-                            onAction = onAction,
+            if (state.viewingFile != null) {
+                val viewingFile = state.viewingFile!!
+                val viewingExt = viewingFile.name.substringAfterLast('.', "").lowercase(java.util.Locale.getDefault())
+                val isViewingImage = viewingFile.type == "image" || viewingExt in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic")
+                val isViewingVideo = viewingFile.type == "video" || viewingExt in setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v", "ts")
+                if (isViewingImage) {
+                    val baseImages = state.files.filter {
+                        val fExt = it.name.substringAfterLast('.', "").lowercase(java.util.Locale.getDefault())
+                        it.type == "image" || fExt in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic")
+                    }
+                    val imageFiles = if (baseImages.none { it.id == viewingFile.id }) listOf(viewingFile) + baseImages else baseImages
+                    val initialIndex = imageFiles.indexOfFirst { it.id == viewingFile.id }.coerceAtLeast(0)
+                    ImageViewerScreen(
+                        files = imageFiles,
+                        initialIndex = initialIndex,
+                        cornerRoundness = state.cornerRoundness,
+                        onAction = onAction,
+                        onClose = { onAction(AppAction.CloseFileViewer) },
+                        onDeleteClick = { file ->
+                            onAction(AppAction.ClearSelection)
+                            onAction(AppAction.ToggleSelection(file.id))
+                            onAction(AppAction.DeleteSelectedFiles)
+                        },
+                        onNavigateToFolder = { path ->
+                            onAction(AppAction.SetLocation(path))
+                        }
+                    )
+                } else if (isViewingVideo) {
+                    val baseVideos = state.files.filter {
+                        val fExt = it.name.substringAfterLast('.', "").lowercase(java.util.Locale.getDefault())
+                        it.type == "video" || fExt in setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v", "ts")
+                    }
+                    val videoFiles = if (baseVideos.none { it.id == viewingFile.id }) listOf(viewingFile) + baseVideos else baseVideos
+                    val initialIndex = videoFiles.indexOfFirst { it.id == viewingFile.id }.coerceAtLeast(0)
+                    VideoPlayerScreen(
+                        files = videoFiles,
+                        initialIndex = initialIndex,
+                        onClose = { onAction(AppAction.CloseFileViewer) },
+                        onDeleteClick = { file ->
+                            onAction(AppAction.ClearSelection)
+                            onAction(AppAction.ToggleSelection(file.id))
+                            onAction(AppAction.DeleteSelectedFiles)
+                            onAction(AppAction.CloseFileViewer)
+                        }
+                    )
+                } else {
+                    val isDocument = viewingFile.name.endsWith(".pdf", true) ||
+                                     viewingFile.name.endsWith(".docx", true) ||
+                                     viewingFile.name.endsWith(".txt", true) ||
+                                     viewingFile.name.endsWith(".json", true) ||
+                                     viewingFile.name.endsWith(".md", true) ||
+                                     viewingFile.name.endsWith(".xml", true) ||
+                                     viewingFile.name.endsWith(".html", true) ||
+                                     viewingFile.name.endsWith(".htm", true) ||
+                                     viewingFile.name.endsWith(".csv", true) ||
+                                     viewingFile.name.endsWith(".log", true) ||
+                                     viewingFile.type == "doc"
+                    if (isDocument) {
+                        DocumentViewerScreen(
+                            fileItem = viewingFile,
                             onClose = { onAction(AppAction.CloseFileViewer) },
-                            onDeleteClick = { file -> 
-                                onAction(AppAction.ClearSelection)
-                                onAction(AppAction.ToggleSelection(file.id))
-                                onAction(AppAction.DeleteSelectedFiles)
-                            },
-                            onNavigateToFolder = { path ->
-                                onAction(AppAction.SetLocation(path))
-                            }
+                            onAction = onAction,
+                            cornerRoundness = state.cornerRoundness
                         )
                     } else {
-                        val isDocument = state.viewingFile!!.name.endsWith(".pdf", true) ||
-                                         state.viewingFile!!.name.endsWith(".docx", true) ||
-                                         state.viewingFile!!.name.endsWith(".txt", true) ||
-                                         state.viewingFile!!.name.endsWith(".json", true) ||
-                                         state.viewingFile!!.name.endsWith(".md", true) ||
-                                         state.viewingFile!!.name.endsWith(".xml", true) ||
-                                         state.viewingFile!!.name.endsWith(".html", true) ||
-                                         state.viewingFile!!.name.endsWith(".htm", true) ||
-                                         state.viewingFile!!.name.endsWith(".csv", true) ||
-                                         state.viewingFile!!.name.endsWith(".log", true) ||
-                                         state.viewingFile!!.type == "doc"
-                        if (isDocument) {
-                            DocumentViewerScreen(
-                                fileItem = state.viewingFile!!,
-                                onClose = { onAction(AppAction.CloseFileViewer) },
-                                onAction = onAction,
-                                cornerRoundness = state.cornerRoundness
-                            )
-                        } else {
-                            FileViewerScreen(
-                                fileItem = state.viewingFile!!,
-                                onClose = { onAction(AppAction.CloseFileViewer) },
-                                cornerRoundness = state.cornerRoundness
-                            )
-                        }
+                        FileViewerScreen(
+                            fileItem = viewingFile,
+                            onClose = { onAction(AppAction.CloseFileViewer) },
+                            cornerRoundness = state.cornerRoundness
+                        )
                     }
                 }
+            }
             }
 
         }
     }
 
     } // end ModalNavigationDrawer
+
+    if (state.isAppLocked) {
+        AppLockOverlay(
+            isBiometricEnabled = state.isBiometricEnabled,
+            isDefaultPassword = state.isDefaultLockPassword,
+            errorMessage = state.appLockErrorMessage,
+            onUnlock = { password -> onAction(AppAction.UnlockApp(password)) }
+        )
+    }
+    } // end root Lock Box
 }
 
     } // end CompositionLocalProvider
@@ -616,8 +694,7 @@ fun DrawerContent(
     state: AppState,
     onAction: (AppAction) -> Unit,
     cornerRoundness: Float,
-    onCloseDrawer: () -> Unit,
-    onShowAbout: () -> Unit = {}
+    onCloseDrawer: () -> Unit
 ) {
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -657,14 +734,19 @@ fun DrawerContent(
         state = state,
         onAction = onAction,
         onCloseDrawer = onCloseDrawer,
-        onShowAbout = onShowAbout,
         onConnectGoogleDrive = {
-            val gso = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
-                .requestEmail()
-                .requestScopes(com.google.android.gms.common.api.Scope(com.google.api.services.drive.DriveScopes.DRIVE_FILE))
-                .build()
-            val client = com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(context, gso)
-            googleSignInLauncher.launch(client.signInIntent)
+            if (state.isGoogleDriveAuthenticated) {
+                showGDrivePopup = true
+            } else {
+                val gso = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
+                    .requestEmail()
+                    .requestScopes(com.google.android.gms.common.api.Scope(com.google.api.services.drive.DriveScopes.DRIVE_FILE))
+                    .build()
+                val client = com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(context, gso)
+                client.signOut().addOnCompleteListener {
+                    googleSignInLauncher.launch(client.signInIntent)
+                }
+            }
         },
         onConnectMega = { onAction(AppAction.SetShowMegaPopup(true)) },
         onConnectDropbox = { showDropboxPopup = true },
@@ -674,435 +756,35 @@ fun DrawerContent(
         onConnectFtp = { showFtpConnections = true },
         onConnectSmb = { showSmbConnections = true }
     )
-    if (false) {
-    ModalDrawerSheet(
-        drawerContainerColor = androidx.compose.ui.graphics.Color.Transparent,
-        drawerContentColor = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.width(300.dp).appGradientBackground()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .windowInsetsPadding(WindowInsets.statusBars)
-        ) {
-            // Close button with container
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Surface(
-                    shape = getDynamicCornerShape(12f, cornerRoundness),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    IconButton(onClick = { haptics.tap(); onCloseDrawer() }) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = stringResource(R.string.close),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
 
-            Spacer(modifier = Modifier.height(4.dp))
+    if (showGDrivePopup) {
+        val gso = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestScopes(com.google.android.gms.common.api.Scope(com.google.api.services.drive.DriveScopes.DRIVE_FILE))
+            .build()
+        val googleSignInClient = com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(context, gso)
 
-            // Branding card
-            Surface(
-                shape = getDynamicCornerShape(16f, cornerRoundness),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Surface(
-                        shape = getDynamicCornerShape(12f, cornerRoundness),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Folder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            "Ripple Files",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            "Every file, in flow.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Menu items
-            var isCloudExpanded by remember { mutableStateOf(false) }
-
-            // Link cloud - expandable section
-            Surface(
-                shape = getDynamicCornerShape(14f, cornerRoundness),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                onClick = { haptics.tap(); isCloudExpanded = !isCloudExpanded },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Surface(
-                            shape = getDynamicCornerShape(12f, cornerRoundness),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Outlined.Cloud,
-                                    contentDescription = stringResource(R.string.connections_content_desc),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(
-                            "Connections",
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            if (isCloudExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    AnimatedVisibility(visible = isCloudExpanded) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).horizontalScroll(rememberScrollState())
-                        ) {
-                            // Google Drive
-                            Surface(
-                                shape = getDynamicCornerShape(12f, cornerRoundness),
-                                color = if (state.isGoogleDriveAuthenticated) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = if (state.isGoogleDriveAuthenticated) null else BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                onClick = { haptics.tap(); showGDrivePopup = true },
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxSize().padding(4.dp)
-                                ) {
-                                    Icon(
-                                        if (state.isGoogleDriveAuthenticated) Icons.Default.CloudDone else Icons.Default.Cloud,
-                                        contentDescription = stringResource(R.string.google_drive),
-                                        tint = if (state.isGoogleDriveAuthenticated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Text(
-                                        "GDrive",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (state.isGoogleDriveAuthenticated) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-
-                            // Mega
-                            Surface(
-                                shape = getDynamicCornerShape(12f, cornerRoundness),
-                                color = if (state.isMegaAuthenticated) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = if (state.isMegaAuthenticated) null else BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                onClick = { haptics.tap(); onAction(AppAction.SetShowMegaPopup(true)) },
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxSize().padding(4.dp)
-                                ) {
-                                    Icon(
-                                        if (state.isMegaAuthenticated) Icons.Default.CloudDone else Icons.Default.Cloud,
-                                        contentDescription = stringResource(R.string.mega),
-                                        tint = if (state.isMegaAuthenticated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Text(
-                                        "Mega",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (state.isMegaAuthenticated) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-
-                            // Dropbox
-                            Surface(
-                                shape = getDynamicCornerShape(12f, cornerRoundness),
-                                color = if (state.isDropboxAuthenticated) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = if (state.isDropboxAuthenticated) null else BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                onClick = { haptics.tap(); showDropboxPopup = true },
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxSize().padding(4.dp)
-                                ) {
-                                    Icon(
-                                        if (state.isDropboxAuthenticated) Icons.Default.CloudDone else Icons.Default.Cloud,
-                                        contentDescription = stringResource(R.string.dropbox),
-                                        tint = if (state.isDropboxAuthenticated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Text(
-                                        "Dropbox",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (state.isDropboxAuthenticated) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-
-                            // LAN / SMB
-                            val smbIsActive = state.smbState.activeConnectionId != null
-                            Surface(
-                                shape = getDynamicCornerShape(12f, cornerRoundness),
-                                color = if (smbIsActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = if (smbIsActive) null else BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                onClick = { haptics.tap(); showSmbConnections = true },
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxSize().padding(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Dns,
-                                        contentDescription = stringResource(R.string.lan_smb),
-                                        tint = if (smbIsActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Text(
-                                        "LAN/SMB",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (smbIsActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // FTP
-                            val ftpIsActive = state.ftpState.activeConnectionId != null
-                            Surface(
-                                shape = getDynamicCornerShape(12f, cornerRoundness),
-                                color = if (ftpIsActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = if (ftpIsActive) null else BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                onClick = { haptics.tap(); showFtpConnections = true },
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxSize().padding(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Storage,
-                                        contentDescription = stringResource(R.string.ftp),
-                                        tint = if (ftpIsActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Text(
-                                        "FTP",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (ftpIsActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // SFTP
-                            val sftpIsActive = state.sftpState.activeConnectionId != null
-                            Surface(
-                                shape = getDynamicCornerShape(12f, cornerRoundness),
-                                color = if (sftpIsActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = if (sftpIsActive) null else BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                onClick = { haptics.tap(); showSftpConnections = true },
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxSize().padding(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Security,
-                                        contentDescription = stringResource(R.string.sftp),
-                                        tint = if (sftpIsActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Text(
-                                        "SFTP",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (sftpIsActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // Nextcloud
-                            val nextcloudIsActive = state.webDavState.savedConnections.any { it.isNextcloud && it.id == state.webDavState.activeConnectionId }
-                            Surface(
-                                shape = getDynamicCornerShape(12f, cornerRoundness),
-                                color = if (nextcloudIsActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = if (nextcloudIsActive) null else BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                onClick = { haptics.tap(); showNextcloudConnections = true },
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxSize().padding(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.CloudSync,
-                                        contentDescription = "Nextcloud",
-                                        tint = if (nextcloudIsActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Text(
-                                        "Nextcloud",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (nextcloudIsActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // WebDAV
-                            val webdavIsActive = state.webDavState.savedConnections.any { !it.isNextcloud && it.id == state.webDavState.activeConnectionId }
-                            Surface(
-                                shape = getDynamicCornerShape(12f, cornerRoundness),
-                                color = if (webdavIsActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = if (webdavIsActive) null else BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                onClick = { haptics.tap(); showWebDavConnections = true },
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxSize().padding(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.FolderShared,
-                                        contentDescription = "WebDAV",
-                                        tint = if (webdavIsActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Text(
-                                        "WebDAV",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (webdavIsActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            DrawerMenuItem(
-                icon = Icons.Outlined.CleaningServices,
-                label = stringResource(R.string.storage_cleaner_nav),
-                cornerRoundness = cornerRoundness,
-                onClick = {
-                    onCloseDrawer()
-                    onAction(AppAction.SetCleanerScreenVisible(true))
-                }
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            DrawerMenuItem(
-                icon = Icons.Outlined.Settings,
-                label = stringResource(R.string.settings_nav),
-                cornerRoundness = cornerRoundness,
-                onClick = {
-                    onCloseDrawer()
-                    onAction(AppAction.SetShowSettingsScreen(true))
-                }
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            DrawerMenuItem(
-                icon = Icons.Outlined.Info,
-                label = stringResource(R.string.about_nav),
-                cornerRoundness = cornerRoundness,
-                onClick = {
-                    onCloseDrawer()
-                    onShowAbout()
-                }
-            )
-        }
-        
-        if (showGDrivePopup) {
-            val gso = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
-                .requestEmail()
-                .requestScopes(com.google.android.gms.common.api.Scope(com.google.api.services.drive.DriveScopes.DRIVE_FILE))
-                .build()
-            val googleSignInClient = com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(context, gso)
-
-            if (state.isGoogleDriveAuthenticated) {
-                ExpressiveConfirmationSheet(
-                    title = "Log out of Google Drive?",
-                    subtitle = state.googleDriveAccountEmail ?: "Connected account",
-                    confirmLabel = stringResource(R.string.logout_action),
-                    cancelLabel = stringResource(R.string.cancel),
-                    onConfirm = {
-                        googleSignInClient.signOut().addOnCompleteListener {
-                            onAction(AppAction.SetGoogleDriveAuthStatus(false, null))
-                        }
-                        showGDrivePopup = false
-                        if (state.location.startsWith("drive")) {
-                            onAction(AppAction.SetLocation(android.os.Environment.getExternalStorageDirectory().absolutePath))
-                        }
-                    },
-                    onDismissRequest = {
-                        showGDrivePopup = false
-                    }
-                )
-            } else {
-                LaunchedEffect(Unit) {
+        if (state.isGoogleDriveAuthenticated) {
+            ExpressiveConfirmationSheet(
+                title = "Log out of Google Drive?",
+                subtitle = state.googleDriveAccountEmail ?: "Connected account",
+                confirmLabel = stringResource(R.string.logout_action),
+                cancelLabel = stringResource(R.string.cancel),
+                onConfirm = {
                     googleSignInClient.signOut().addOnCompleteListener {
-                        googleSignInLauncher.launch(googleSignInClient.signInIntent)
+                        onAction(AppAction.SetGoogleDriveAuthStatus(false, null))
                     }
                     showGDrivePopup = false
+                    if (state.location.startsWith("drive")) {
+                        onAction(AppAction.SetLocation(android.os.Environment.getExternalStorageDirectory().absolutePath))
+                    }
+                },
+                onDismissRequest = {
+                    showGDrivePopup = false
                 }
-            }
+            )
         }
-    } // end if (false)
+    }
 
 
 
@@ -1181,7 +863,6 @@ fun DrawerContent(
                 onDismiss = { showNextcloudConnections = false }
             )
         }
-    }
 }
 
 @Composable
@@ -1229,322 +910,6 @@ fun DrawerMenuItem(
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                 modifier = Modifier.size(20.dp)
             )
-        }
-    }
-}
-
-@Composable
-fun AboutScreen(
-    cornerRoundness: Float,
-    onClose: () -> Unit
-) {
-    val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
-    val context = LocalContext.current
-
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
-            // Top bar with back button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { haptics.tap(); onClose() }) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.back))
-                }
-                Text(
-                    "About",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 8.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // App icon / branding
-                Surface(
-                    shape = getDynamicCornerShape(20f, cornerRoundness),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                    modifier = Modifier.size(100.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(56.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    "Ripple Files",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    "Every file, in flow.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                )
-                Text(
-                    "Version ${com.ripple.filemanager.BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-
-                Spacer(modifier = Modifier.height(32.dp))
-
-                // App description card
-                Surface(
-                    shape = getDynamicCornerShape(16f, cornerRoundness),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            "About Ripple Files",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            "Ripple Files is a modern, powerful, and beautifully designed file manager built for Android. " +
-                            "It gives you complete control over your files with an intuitive interface that makes browsing, organizing, " +
-                            "and managing files effortless.\n\n" +
-                            "Key features include smart file categorization, built-in media viewers for images, music, and documents, " +
-                            "Google Drive cloud integration, a storage cleaner to free up space, a secure recycle bin with auto-delete, " +
-                            "batch file renaming, zip extraction, and extensive theming options with dynamic colors.\n\n" +
-                            "Designed with Material You design language, Ripple Files adapts to your device's theme and offers " +
-                            "a premium, fluid experience — making file management not just functional, but enjoyable.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                            lineHeight = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Developer card
-                Surface(
-                    shape = getDynamicCornerShape(16f, cornerRoundness),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            "Developer",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Dev name
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = getDynamicCornerShape(12f, cornerRoundness),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                modifier = Modifier.size(44.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Default.Person,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column {
-                                Text(
-                                    "GokuCruz",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    "Lead Developer",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Email
-                        Surface(
-                            shape = getDynamicCornerShape(12f, cornerRoundness),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_SENDTO).apply {
-                                    data = android.net.Uri.parse("mailto:gokulsb009@gmail.com")
-                                }
-                                try {
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    // No email app found
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(14.dp)
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Email,
-                                    contentDescription = stringResource(R.string.email_label),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    "gokulsb009@gmail.com",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.weight(1f))
-                                Icon(
-                                    Icons.Default.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Privacy Policy card
-                Surface(
-                    shape = getDynamicCornerShape(16f, cornerRoundness),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            "Privacy & Legal",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Surface(
-                            shape = getDynamicCornerShape(12f, cornerRoundness),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://ripplefiles.in/privacy")).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                try {
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    // No browser available
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(14.dp)
-                            ) {
-                                Surface(
-                                    shape = getDynamicCornerShape(10f, cornerRoundness),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.Outlined.Security,
-                                            contentDescription = "Privacy Policy",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        "Privacy Policy",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        "https://ripplefiles.in/privacy",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Icon(
-                                    Icons.AutoMirrored.Outlined.OpenInNew,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Made with love footer
-                Surface(
-                    shape = getDynamicCornerShape(16f, cornerRoundness),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(20.dp)
-                    ) {
-                        Text(
-                            "Made with ❤\uFE0F in India",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "© 2025 GokuCruz. All rights reserved.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-                        )
-                    }
-                }
-
-
-                Spacer(modifier = Modifier.height(32.dp))
-            }
         }
     }
 }
@@ -1600,17 +965,17 @@ fun handleFileOpen(
         } else {
             onAction(AppAction.PlayAudio(file))
         }
-    } else if (file.type == "video") {
-        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", java.io.File(file.path))
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "video/*")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    } else if (file.type == "video" || ext in setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v", "ts")) {
+        if (state.isAudioPlaying) {
+            onAction(AppAction.ToggleAudioPlayback)
         }
-        try {
-            context.startActivity(intent)
-        } catch (e: Exception) {
-            e.printStackTrace()
+        if (state.viewerVideo == "Device default") {
+            if (state.query.isNotEmpty()) { focusManager.clearFocus(); onAction(AppAction.SetQuery("")) }
+            openFileInExternalApp(context, file, "video/*")
+        } else {
+            focusManager.clearFocus()
+            onAction(AppAction.ViewFile(file))
+            if (state.query.isNotEmpty()) { onAction(AppAction.SetQuery("")) }
         }
     } else if (file.name.endsWith(".apk", ignoreCase = true)) {
         try {
@@ -1667,9 +1032,10 @@ fun MainContent(
     onDrawerOpen: () -> Unit = {},
     returnToCleanerOnCategoryBack: Boolean = false,
     onResetReturnToCleaner: () -> Unit = {},
-    showAboutScreen: Boolean = false,
-    onCloseAbout: () -> Unit = {},
     onSetReturnToCleaner: (Boolean) -> Unit = {},
+    returnToSettingsOnCategoryBack: Boolean = false,
+    onResetReturnToSettings: () -> Unit = {},
+    onSetReturnToSettings: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
@@ -1799,13 +1165,12 @@ fun MainContent(
     } else false
 
     val targetLocation = when {
-        showAboutScreen -> "about"
-        state.showSettingsScreen -> "settings"
         state.showTrashScreen -> "trash"
         state.showCleanerScreen -> "cleaner"
+        state.showSettingsScreen -> "settings"
         else -> state.location
     }
-    val isModalScreen = targetLocation in setOf("cleaner", "trash", "settings", "about")
+    val isModalScreen = targetLocation in setOf("cleaner", "trash", "settings")
 
     androidx.activity.compose.PredictiveBackHandler(
         enabled = !isModalScreen && (if (state.dualPaneMode != com.ripple.filemanager.DualPaneMode.OFF) canDualPaneGoBack else (state.selectedFiles.isEmpty() && state.query.isEmpty() && state.location != "home"))
@@ -1819,6 +1184,10 @@ fun MainContent(
             } else if (state.location.startsWith("category/")) {
                 if (returnToCleanerOnCategoryBack) {
                     onResetReturnToCleaner()
+                    if (returnToSettingsOnCategoryBack) {
+                        onResetReturnToSettings()
+                        onAction(AppAction.SetShowSettingsScreen(true))
+                    }
                     onAction(AppAction.SetLocation("home"))
                     onAction(AppAction.SetCleanerScreenVisible(true))
                 } else {
@@ -1858,11 +1227,7 @@ fun MainContent(
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val isThreeButton = navBottom > 24.dp
             val finalBottomPadding = if (isThreeButton) navBottom + 25.dp else 23.dp
-            val toastBottomPadding = if (state.isSelectionMode) {
-                finalBottomPadding + 52.dp + 14.dp
-            } else {
-                finalBottomPadding + 56.dp + 14.dp
-            }
+            val toastBottomPadding = finalBottomPadding + 56.dp + 14.dp
             
             ExpressiveToastHost(
                 hostState = snackbarHostState,
@@ -1892,10 +1257,10 @@ fun MainContent(
 
 
             val screenKey = when {
-                showAboutScreen -> "about"
-                state.showSettingsScreen -> "settings"
                 state.showTrashScreen -> "trash"
                 state.showCleanerScreen -> "cleaner"
+                state.showVaultScreen -> "vault"
+                state.showSettingsScreen -> "settings"
                 state.location == "home" -> "home"
                 state.location == "send" -> "send"
                 state.location.startsWith("category/") -> state.location
@@ -1904,68 +1269,46 @@ fun MainContent(
             }
 
             if (state.errorMessage != null && screenKey == "home" && state.files.isEmpty() && state.recentFiles.isEmpty()) {
-                val colors = ExpressiveTheme.colors
                 Column(
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 ) {
-                    ExpressiveScreenHeader(
-                        title = "Error",
-                        subtitle = "Something went wrong",
-                        leftIcon = Icons.Default.Menu,
-                        onLeftClick = onDrawerOpen,
-                        showSearch = false
+                    OrionTopBar(
+                        title = stringResource(R.string.something_went_wrong),
+                        subtitle = "Filo",
+                        onBack = onDrawerOpen,
+                        actions = {
+                            OrionSettingsAndTrashActions(
+                                onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
+                                onTrashClick = { onAction(AppAction.SetTrashScreenVisible(true)) },
+                                trashBadgeCount = state.trashFiles.size
+                            )
+                        }
                     )
-
-                    Column(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp)
                             .padding(bottom = 110.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        contentAlignment = Alignment.Center
                     ) {
-                        CookieIcon(
+                        OrionEmptyState(
                             icon = Icons.Outlined.ErrorOutline,
-                            size = 72.dp,
-                            lobes = 8,
-                            bgColor = colors.card,
-                            iconTint = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = stringResource(R.string.something_went_wrong),
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.text
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = state.errorMessage ?: "",
-                            fontSize = 14.sp,
-                            color = colors.muted,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(28.dp))
-                        if (state.recoverableAuthIntent != null) {
-                            Button(
-                                onClick = { authRecoverLauncher.launch(state.recoverableAuthIntent) },
-                                shape = RoundedCornerShape(28.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink),
-                                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)
-                            ) {
-                                Text(stringResource(R.string.grant_permission), fontWeight = FontWeight.SemiBold)
+                            title = stringResource(R.string.something_went_wrong),
+                            body = state.errorMessage ?: "",
+                            accent = ExpressiveTokens.OrionRose,
+                            actionLabel = if (state.recoverableAuthIntent != null) {
+                                stringResource(R.string.grant_permission)
+                            } else {
+                                stringResource(R.string.retry)
+                            },
+                            onAction = {
+                                if (state.recoverableAuthIntent != null) {
+                                    authRecoverLauncher.launch(state.recoverableAuthIntent)
+                                } else {
+                                    onAction(AppAction.Reload)
+                                }
                             }
-                        } else {
-                            Button(
-                                onClick = { onAction(AppAction.Reload) },
-                                shape = RoundedCornerShape(28.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink),
-                                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)
-                            ) {
-                                Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
-                            }
-                        }
+                        )
                     }
                 }
             } else {
@@ -1988,16 +1331,16 @@ fun MainContent(
                         }
                     }
 
-                    val isReducedMotion = com.ripple.filemanager.ui.expressive.ExpressiveMotion.isReducedMotion()
+                    val isReducedMotion = com.ripple.filemanager.ui.expressive.LocalReducedMotion.current
                     fun getNavTabGroup(loc: String): String = when {
                         loc == "home" -> "home"
                         loc == "send" -> "send"
                         loc.startsWith("category/") -> "category"
-                        loc == "cleaner" || loc == "trash" || loc == "settings" || loc == "about" -> "modal"
+                        loc == "cleaner" || loc == "trash" || loc == "settings" || loc == "vault" -> "modal"
                         else -> "browse"
                     }
                     val tabOrder = mapOf("home" to 0, "browse" to 1, "send" to 2)
-                    val modalOrder = mapOf("cleaner" to 0, "trash" to 1, "settings" to 2, "about" to 3)
+                    val modalOrder = mapOf("settings" to 0, "vault" to 1, "cleaner" to 2, "trash" to 3)
 
                     AnimatedContent(
                         targetState = screenKey,
@@ -2049,36 +1392,37 @@ fun MainContent(
                                     else -> false
                                 }
 
+                                val ease = com.ripple.filemanager.ui.expressive.ExpressiveMotion.EmphasizedEasing
                                 if (isTabSwitch) {
-                                    // Snappy 160ms tab switch with subtle parallax
+                                    // Smooth 200ms tab switch with subtle parallax
                                     if (isForward) {
                                         (slideInHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                        ) { fullWidth -> fullWidth / 6 } +
+                                            animationSpec = androidx.compose.animation.core.tween(200, easing = ease)
+                                        ) { fullWidth -> fullWidth / 8 } +
                                          fadeIn(
-                                            animationSpec = androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.LinearEasing)
+                                            animationSpec = androidx.compose.animation.core.tween(180, easing = ease)
                                         )).togetherWith(
                                             slideOutHorizontally(
-                                                animationSpec = androidx.compose.animation.core.tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                            ) { fullWidth -> -fullWidth / 6 } +
+                                                animationSpec = androidx.compose.animation.core.tween(180, easing = ease)
+                                            ) { fullWidth -> -fullWidth / 8 } +
                                             fadeOut(
-                                                animationSpec = androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.LinearEasing)
+                                                animationSpec = androidx.compose.animation.core.tween(130, easing = androidx.compose.animation.core.LinearEasing)
                                             )
                                         ).apply {
                                             targetContentZIndex = 1f
                                         }
                                     } else {
                                         (slideInHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                        ) { fullWidth -> -fullWidth / 6 } +
+                                            animationSpec = androidx.compose.animation.core.tween(200, easing = ease)
+                                        ) { fullWidth -> -fullWidth / 8 } +
                                          fadeIn(
-                                            animationSpec = androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.LinearEasing)
+                                            animationSpec = androidx.compose.animation.core.tween(180, easing = ease)
                                         )).togetherWith(
                                             slideOutHorizontally(
-                                                animationSpec = androidx.compose.animation.core.tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                            ) { fullWidth -> fullWidth / 6 } +
+                                                animationSpec = androidx.compose.animation.core.tween(180, easing = ease)
+                                            ) { fullWidth -> fullWidth / 8 } +
                                             fadeOut(
-                                                animationSpec = androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.LinearEasing)
+                                                animationSpec = androidx.compose.animation.core.tween(130, easing = androidx.compose.animation.core.LinearEasing)
                                             )
                                         ).apply {
                                             targetContentZIndex = 0f
@@ -2086,32 +1430,32 @@ fun MainContent(
                                     }
                                 } else if (isForward) {
                                     (slideInHorizontally(
-                                        animationSpec = androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                    ) { fullWidth -> fullWidth } +
+                                        animationSpec = androidx.compose.animation.core.tween(260, easing = ease)
+                                    ) { fullWidth -> fullWidth / 3 } +
                                      fadeIn(
-                                        animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.LinearEasing)
+                                        animationSpec = androidx.compose.animation.core.tween(210, easing = ease)
                                     )).togetherWith(
                                         slideOutHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                        ) { fullWidth -> -fullWidth } +
+                                            animationSpec = androidx.compose.animation.core.tween(240, easing = ease)
+                                        ) { fullWidth -> -fullWidth / 4 } +
                                         fadeOut(
-                                            animationSpec = androidx.compose.animation.core.tween(180, easing = androidx.compose.animation.core.LinearEasing)
+                                            animationSpec = androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.LinearEasing)
                                         )
                                     ).apply {
                                         targetContentZIndex = 1f
                                     }
                                 } else {
                                     (slideInHorizontally(
-                                        animationSpec = androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                    ) { fullWidth -> -fullWidth } +
+                                        animationSpec = androidx.compose.animation.core.tween(260, easing = ease)
+                                    ) { fullWidth -> -fullWidth / 4 } +
                                      fadeIn(
-                                        animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.LinearEasing)
+                                        animationSpec = androidx.compose.animation.core.tween(210, easing = ease)
                                     )).togetherWith(
                                         slideOutHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                        ) { fullWidth -> fullWidth } +
+                                            animationSpec = androidx.compose.animation.core.tween(240, easing = ease)
+                                        ) { fullWidth -> fullWidth / 3 } +
                                         fadeOut(
-                                            animationSpec = androidx.compose.animation.core.tween(180, easing = androidx.compose.animation.core.LinearEasing)
+                                            animationSpec = androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.LinearEasing)
                                         )
                                     ).apply {
                                         targetContentZIndex = 0f
@@ -2144,6 +1488,10 @@ fun MainContent(
                                 snackbarHostState = snackbarHostState,
                                 onNavigateToCategory = { filterKey ->
                                     onSetReturnToCleaner(true)
+                                    if (state.showSettingsScreen) {
+                                        onSetReturnToSettings(true)
+                                        onAction(AppAction.SetShowSettingsScreen(false))
+                                    }
                                     onAction(AppAction.SetCleanerScreenVisible(false))
                                     onAction(AppAction.SetLocation("category/$filterKey"))
                                 }
@@ -2157,18 +1505,21 @@ fun MainContent(
                                 onAction = onAction,
                                 onClose = { onAction(AppAction.SetTrashScreenVisible(false)) }
                             )
+                        } else if (currentTargetLocation == "vault") {
+                            BackHandler(enabled = true) {
+                                onAction(AppAction.SetVaultScreenVisible(false))
+                            }
+                            VaultScreen(
+                                state = state,
+                                onAction = onAction,
+                                onOpenFile = { file -> handleFileOpen(file, context, state, focusManager, onAction) },
+                                onClose = { onAction(AppAction.SetVaultScreenVisible(false)) }
+                            )
                         } else if (currentTargetLocation == "settings") {
                             BackHandler(enabled = true) {
                                 onAction(AppAction.SetShowSettingsScreen(false))
                             }
                             SettingsScreen(state = state, onAction = onAction)
-                        } else if (currentTargetLocation == "about") {
-                            BackHandler(enabled = true) {
-                                onCloseAbout()
-                            }
-                            ExpressiveAboutScreen(
-                                onClose = onCloseAbout
-                            )
                         } else if (currentTargetLocation == "home") {
                             ExpressiveHomeScreen(
                                 state = state,
@@ -2198,6 +1549,10 @@ fun MainContent(
                                 onBack = {
                                     if (returnToCleanerOnCategoryBack) {
                                         onResetReturnToCleaner()
+                                        if (returnToSettingsOnCategoryBack) {
+                                            onResetReturnToSettings()
+                                            onAction(AppAction.SetShowSettingsScreen(true))
+                                        }
                                         onAction(AppAction.SetLocation("home"))
                                         onAction(AppAction.SetCleanerScreenVisible(true))
                                     } else {
@@ -2275,43 +1630,58 @@ fun MainContent(
                 }
             }
         } 
-        val isSheetMode = state.isSelectionMode || state.clipboardPaths.isNotEmpty()
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (isSheetMode) Modifier
-                    else Modifier.navigationBarsPadding().padding(bottom = 14.dp)
-                ),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.BottomCenter
         ) {
+            val selectedFileItems = remember(state.selectedFiles, state.files, state.recentFiles, state.cleanerData) {
+                val allItems = (state.files + state.recentFiles + (state.cleanerData?.let { cd ->
+                    cd.documents.files + cd.images.files + cd.videos.files +
+                    cd.audio.files + cd.apps.files + cd.archives.files +
+                    cd.downloads.files + cd.large.files + cd.duplicates.files + cd.emptyFolders.files
+                } ?: emptyList())).distinctBy { it.id }
+                allItems.filter { it.id in state.selectedFiles }
+            }
+            val isAllSelectedHidden = selectedFileItems.isNotEmpty() && selectedFileItems.all { it.name.startsWith(".") }
+
+            val selectedFiles = androidx.compose.runtime.remember(state.files, state.selectedFiles) {
+                state.files.filter { it.id in state.selectedFiles }
+            }
+            val selectedApks = androidx.compose.runtime.remember(selectedFiles) {
+                selectedFiles.filter { it.name.endsWith(".apk", ignoreCase = true) || it.name.endsWith(".apks", ignoreCase = true) }
+            }
+            val showInstallFab = state.isSelectionMode && selectedApks.isNotEmpty() && selectedApks.size == selectedFiles.size
+
+            var showSingleApkInstallPopup by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            var showBatchApkInstallPopup by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
             ) {
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = state.currentAudioFile != null && !state.showFullScreenPlayer && !state.isSelectionMode,
+                    visible = state.currentAudioFile != null && !state.showFullScreenPlayer,
                     enter = androidx.compose.animation.slideInVertically(initialOffsetY = { it }) + androidx.compose.animation.fadeIn(),
                     exit = androidx.compose.animation.slideOutVertically(targetOffsetY = { it }) + androidx.compose.animation.fadeOut(),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .then(
+                            if (targetLocation.startsWith("category/") && state.clipboardPaths.isEmpty() && state.pasteProgress == null) {
+                                Modifier.navigationBarsPadding().padding(bottom = 14.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     MiniMusicPlayer(
                         state = state,
                         onAction = onAction
                     )
                 }
-
-                val selectedFiles = androidx.compose.runtime.remember(state.files, state.selectedFiles) {
-                    state.files.filter { it.id in state.selectedFiles }
-                }
-                val selectedApks = androidx.compose.runtime.remember(selectedFiles) {
-                    selectedFiles.filter { it.name.endsWith(".apk", ignoreCase = true) || it.name.endsWith(".apks", ignoreCase = true) }
-                }
-                val showInstallFab = state.isSelectionMode && selectedApks.isNotEmpty() && selectedApks.size == selectedFiles.size
-
-                var showSingleApkInstallPopup by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                var showBatchApkInstallPopup by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 var showDowngradeWarningSingle by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 var showDowngradeWarningBatch by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 var batchSheetMode by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.ripple.filemanager.ui.InstallMode?>(null) }
@@ -2398,7 +1768,7 @@ fun MainContent(
                     
                     if (!hasLoaded) {
                         Box(modifier = Modifier.padding(bottom = 8.dp).size(56.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+                            ExpressiveCircularLoader(size = 28.dp, strokeWidth = 3.dp, color = ExpressiveTheme.colors.accent)
                         }
                     } else {
                         val pm = context.packageManager
@@ -2453,7 +1823,7 @@ fun MainContent(
                     val parsed = parsedBatchApks
                     if (parsed == null) {
                         Box(modifier = Modifier.padding(bottom = 8.dp, end = 16.dp).size(56.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+                            ExpressiveCircularLoader(size = 28.dp, strokeWidth = 3.dp, color = ExpressiveTheme.colors.accent)
                         }
                     } else {
                         val normalCount = parsed.count { !it.isDowngrade }
@@ -2488,57 +1858,94 @@ fun MainContent(
 
 
                 if (showDowngradeWarningSingle) {
-                    androidx.compose.material3.AlertDialog(
+                    val colors = ExpressiveTheme.colors
+                    val (roseBg, roseFg) = orionTonal(ExpressiveTokens.OrionRose)
+                    AlertDialog(
                         onDismissRequest = { showDowngradeWarningSingle = false },
-                        shape = getDynamicCornerShape(24f, state.cornerRoundness),
-                        title = { androidx.compose.material3.Text("Downgrade Warning", color = com.ripple.filemanager.ui.theme.SkylineColors.Rust) },
-                        text = { androidx.compose.material3.Text("Android OS strictly forbids downgrading most apps to prevent security vulnerabilities.\n\nTo install this older version, the currently installed app MUST be completely uninstalled first, WHICH WILL PERMANENTLY DELETE ALL ITS DATA.\n\nWould you like to proceed with a clean downgrade (wipes data)?") },
+                        shape = RoundedCornerShape(28.dp),
+                        containerColor = colors.container,
+                        title = {
+                            Text(
+                                "Downgrade Warning",
+                                fontFamily = LocalAppFont.current,
+                                fontWeight = FontWeight.SemiBold,
+                                color = roseFg
+                            )
+                        },
+                        text = {
+                            Text(
+                                "Android OS strictly forbids downgrading most apps to prevent security vulnerabilities.\n\nTo install this older version, the currently installed app MUST be completely uninstalled first, WHICH WILL PERMANENTLY DELETE ALL ITS DATA.\n\nWould you like to proceed with a clean downgrade (wipes data)?",
+                                fontFamily = LocalAppFont.current,
+                                color = colors.muted
+                            )
+                        },
                         confirmButton = {
-                            androidx.compose.material3.TextButton(onClick = {
-                                showDowngradeWarningSingle = false
-                                onAction(com.ripple.filemanager.AppAction.SilentInstallApk(selectedApks.first().path, downgrade = true, forceUninstall = true))
-                            }) {
-                                androidx.compose.material3.Text("Wipe Data & Downgrade", color = com.ripple.filemanager.ui.theme.SkylineColors.Rust)
+                            Button(
+                                onClick = {
+                                    showDowngradeWarningSingle = false
+                                    onAction(com.ripple.filemanager.AppAction.SilentInstallApk(selectedApks.first().path, downgrade = true, forceUninstall = true))
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = roseBg, contentColor = roseFg)
+                            ) {
+                                Text("Wipe Data & Downgrade", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                             }
                         },
                         dismissButton = {
-                            androidx.compose.material3.TextButton(onClick = {
+                            TextButton(onClick = {
                                 showDowngradeWarningSingle = false
-                                // Try keeping data anyway
                                 onAction(com.ripple.filemanager.AppAction.SilentInstallApk(selectedApks.first().path, downgrade = true, forceUninstall = false))
                             }) {
-                                androidx.compose.material3.Text("Try Keeping Data (May Fail)")
+                                Text("Try Keeping Data (May Fail)", fontFamily = LocalAppFont.current, color = colors.muted)
                             }
-                        },
-                        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant
+                        }
                     )
                 }
 
                 if (showDowngradeWarningBatch) {
-                    androidx.compose.material3.AlertDialog(
+                    val colors = ExpressiveTheme.colors
+                    val (roseBg, roseFg) = orionTonal(ExpressiveTokens.OrionRose)
+                    AlertDialog(
                         onDismissRequest = { showDowngradeWarningBatch = false },
-                        shape = getDynamicCornerShape(24f, state.cornerRoundness),
-                        title = { androidx.compose.material3.Text("Batch Downgrade Warning", color = com.ripple.filemanager.ui.theme.SkylineColors.Rust) },
-                        text = { androidx.compose.material3.Text("Android OS strictly forbids downgrading most apps. To install older versions, the currently installed apps MUST be completely uninstalled first, WHICH WILL PERMANENTLY DELETE ALL THEIR DATA.\n\nWould you like to proceed with a clean downgrade for all selected apps (wipes data)?") },
+                        shape = RoundedCornerShape(28.dp),
+                        containerColor = colors.container,
+                        title = {
+                            Text(
+                                "Batch Downgrade Warning",
+                                fontFamily = LocalAppFont.current,
+                                fontWeight = FontWeight.SemiBold,
+                                color = roseFg
+                            )
+                        },
+                        text = {
+                            Text(
+                                "Android OS strictly forbids downgrading most apps. To install older versions, the currently installed apps MUST be completely uninstalled first, WHICH WILL PERMANENTLY DELETE ALL THEIR DATA.\n\nWould you like to proceed with a clean downgrade for all selected apps (wipes data)?",
+                                fontFamily = LocalAppFont.current,
+                                color = colors.muted
+                            )
+                        },
                         confirmButton = {
-                            androidx.compose.material3.TextButton(onClick = {
-                                showDowngradeWarningBatch = false
-                                val filteredApks = parsedBatchApks?.filter { it.isDowngrade } ?: emptyList()
-                                onAction(com.ripple.filemanager.AppAction.BatchInstallApks(filteredApks.map { it.file.path }, downgrade = true, silent = true, forceUninstall = true))
-                            }) {
-                                androidx.compose.material3.Text("Wipe Data & Downgrade", color = com.ripple.filemanager.ui.theme.SkylineColors.Rust)
+                            Button(
+                                onClick = {
+                                    showDowngradeWarningBatch = false
+                                    val filteredApks = parsedBatchApks?.filter { it.isDowngrade } ?: emptyList()
+                                    onAction(com.ripple.filemanager.AppAction.BatchInstallApks(filteredApks.map { it.file.path }, downgrade = true, silent = true, forceUninstall = true))
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = roseBg, contentColor = roseFg)
+                            ) {
+                                Text("Wipe Data & Downgrade", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                             }
                         },
                         dismissButton = {
-                            androidx.compose.material3.TextButton(onClick = {
+                            TextButton(onClick = {
                                 showDowngradeWarningBatch = false
                                 val filteredApks = parsedBatchApks?.filter { it.isDowngrade } ?: emptyList()
                                 onAction(com.ripple.filemanager.AppAction.BatchInstallApks(filteredApks.map { it.file.path }, downgrade = true, silent = true, forceUninstall = false))
                             }) {
-                                androidx.compose.material3.Text("Try Keeping Data (May Fail)")
+                                Text("Try Keeping Data (May Fail)", fontFamily = LocalAppFont.current, color = colors.muted)
                             }
-                        },
-                        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant
+                        }
                     )
                 }
 
@@ -2584,11 +1991,7 @@ fun MainContent(
                     )
                 }
 
-                if ((!isModalScreen && !targetLocation.startsWith("category/")) || state.isSelectionMode || state.clipboardPaths.isNotEmpty()) {
-                    val selectedFileItems = remember(state.selectedFiles, state.files) {
-                        state.files.filter { it.id in state.selectedFiles }
-                    }
-                    val isAllSelectedHidden = selectedFileItems.isNotEmpty() && selectedFileItems.all { it.name.startsWith(".") }
+                if (!isModalScreen) {
                     UnifiedBottomPill(
                         state = state,
                         archiveProgress = archiveProgress,
@@ -2596,90 +1999,8 @@ fun MainContent(
                         onAction = onAction,
                         capturedTargetFolderName = capturedTargetFolderName,
                         onCaptureTargetFolder = { capturedTargetFolderName = it },
+                        showNavDock = !targetLocation.startsWith("category/"),
                         modifier = Modifier.fillMaxWidth(),
-                        selectionModeContent = {
-                            ExpressiveSelectionBar(
-                                selectedCount = state.selectedFiles.size,
-                                onClearSelection = {
-                                    haptics.tap()
-                                    onAction(AppAction.ClearSelection)
-                                },
-                                onSelectAll = {
-                                    haptics.tap()
-                                    onAction(AppAction.SelectAll())
-                                },
-                                onSelectNone = {
-                                    haptics.tap()
-                                    onAction(AppAction.SelectNone)
-                                },
-                                onBatchRename = {
-                                    haptics.tap()
-                                    onAction(AppAction.SetShowBatchRenameDialog(true))
-                                },
-                                onShare = {
-                                    haptics.tap()
-                                    val uris = state.selectedFiles.mapNotNull { id ->
-                                        state.files.find { it.id == id }?.path?.let { path ->
-                                            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(path))
-                                        }
-                                    }
-                                    if (uris.isNotEmpty()) {
-                                        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                                            type = "*/*"
-                                            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        context.startActivity(Intent.createChooser(intent, "Share files"))
-                                    }
-                                },
-                                onCopy = {
-                                    haptics.tap()
-                                    onAction(AppAction.SetClipboard("copy"))
-                                },
-                                onCut = {
-                                    haptics.tap()
-                                    onAction(AppAction.SetClipboard("cut"))
-                                },
-                                onPaste = if (state.clipboardPaths.isNotEmpty()) {
-                                    {
-                                        haptics.tap()
-                                        capturedTargetFolderName = state.currentFolderName ?: "Current Folder"
-                                        onAction(AppAction.PasteClipboard(state.location))
-                                        onAction(AppAction.ClearSelection)
-                                    }
-                                } else null,
-                                onDelete = {
-                                    haptics.tap()
-                                    showDeleteConfirm = true
-                                },
-                                onToggleHide = {
-                                    haptics.tap()
-                                    if (selectedFileItems.isNotEmpty()) {
-                                        if (!isAllSelectedHidden && !state.hasSeenHideWarning) {
-                                            pendingHideFiles = selectedFileItems
-                                            showFirstTimeHideWarning = true
-                                        } else {
-                                            onAction(AppAction.ToggleHideFiles(selectedFileItems))
-                                            onAction(AppAction.ClearSelection)
-                                        }
-                                    }
-                                },
-                                isAllHidden = isAllSelectedHidden,
-                                onInstallApks = if (showInstallFab) {
-                                    {
-                                        haptics.tap()
-                                        if (selectedApks.size == 1) {
-                                            showSingleApkInstallPopup = !showSingleApkInstallPopup
-                                            showBatchApkInstallPopup = false
-                                        } else {
-                                            showBatchApkInstallPopup = !showBatchApkInstallPopup
-                                            showSingleApkInstallPopup = false
-                                        }
-                                    }
-                                } else null,
-                                isSingleApk = selectedApks.size == 1
-                            )
-                        },
                         rippleNavContent = {
                             val activeTab = when {
                                 state.location == "send" -> ExpressiveTab.SEND
@@ -2718,7 +2039,7 @@ fun MainContent(
                                     haptics.tap()
                                     pillNavExpanded = true
                                 },
-                                isSelectionMode = state.isSelectionMode,
+                                isSelectionMode = false,
                                 selectedCount = state.selectedFiles.size,
                                 onClearSelection = { onAction(AppAction.ClearSelection) },
                                 onCopy = { onAction(AppAction.SetClipboard("copy")) },
@@ -2744,19 +2065,10 @@ fun MainContent(
                                     showDeleteConfirm = true
                                 },
                                 onSelectAll = { onAction(AppAction.SelectAll()) },
-                                onToggleHide = {
+                                onMoveToVault = {
                                     haptics.tap()
-                                    if (selectedFileItems.isNotEmpty()) {
-                                        if (!isAllSelectedHidden && !state.hasSeenHideWarning) {
-                                            pendingHideFiles = selectedFileItems
-                                            showFirstTimeHideWarning = true
-                                        } else {
-                                            onAction(AppAction.ToggleHideFiles(selectedFileItems))
-                                            onAction(AppAction.ClearSelection)
-                                        }
-                                    }
+                                    onAction(AppAction.MoveSelectedToVault)
                                 },
-                                isAllHidden = isAllSelectedHidden,
                                 isFabExpanded = pillNavExpanded || showNewCloudConnectionSheet
                             )
 
@@ -2804,77 +2116,234 @@ fun MainContent(
                 }
 
                 if (showCreateFolderDialog) {
+                    val colors = ExpressiveTheme.colors
                     var folderName by remember { mutableStateOf("") }
-                    com.ripple.filemanager.ui.GradientAlertDialog(
+                    GradientAlertDialog(
                         onDismissRequest = { showCreateFolderDialog = false },
-                        title = { MonoLabel("NEW FOLDER", color = SkylineColors.TextPrimary, fontSize = 14) },
+                        title = {
+                            Text(
+                                "New folder",
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.text
+                            )
+                        },
                         text = {
                             OutlinedTextField(
                                 value = folderName,
                                 onValueChange = { folderName = it },
                                 label = { Text(stringResource(R.string.folder_name_label)) },
                                 singleLine = true,
-                                shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = colors.accent,
+                                    unfocusedBorderColor = colors.line.copy(alpha = 0.5f),
+                                    focusedTextColor = colors.text,
+                                    unfocusedTextColor = colors.text,
+                                    focusedLabelColor = colors.accent,
+                                    unfocusedLabelColor = colors.muted
+                                )
                             )
                         },
                         confirmButton = {
-                            TextButton(
+                            Button(
                                 onClick = {
                                     if (folderName.isNotBlank()) {
                                         onAction(AppAction.CreateFolder(folderName))
                                     }
                                     showCreateFolderDialog = false
-                                }
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                             ) {
-                                Text(stringResource(R.string.save_action), color = SkylineColors.TextPrimary)
+                                Text(stringResource(R.string.save_action), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                             }
                         },
                         dismissButton = {
                             TextButton(onClick = { haptics.tap(); showCreateFolderDialog = false }) {
-                                Text(stringResource(R.string.cancel), color = SkylineColors.TextDim)
+                                Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
                             }
                         },
-                        containerColor = SkylineColors.Surface,
-                        shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                        containerColor = colors.container,
+                        shape = RoundedCornerShape(28.dp)
                     )
                 }
 
                 if (showCreateFileDialog) {
+                    val colors = ExpressiveTheme.colors
                     var fileName by remember { mutableStateOf("") }
-                    com.ripple.filemanager.ui.GradientAlertDialog(
+                    GradientAlertDialog(
                         onDismissRequest = { showCreateFileDialog = false },
-                        title = { MonoLabel("NEW FILE", color = SkylineColors.TextPrimary, fontSize = 14) },
+                        title = {
+                            Text(
+                                "New file",
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.text
+                            )
+                        },
                         text = {
                             OutlinedTextField(
                                 value = fileName,
                                 onValueChange = { fileName = it },
                                 label = { Text(stringResource(R.string.file_name_label)) },
                                 singleLine = true,
-                                shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = colors.accent,
+                                    unfocusedBorderColor = colors.line.copy(alpha = 0.5f),
+                                    focusedTextColor = colors.text,
+                                    unfocusedTextColor = colors.text,
+                                    focusedLabelColor = colors.accent,
+                                    unfocusedLabelColor = colors.muted
+                                )
                             )
                         },
                         confirmButton = {
-                            TextButton(
+                            Button(
                                 onClick = {
                                     if (fileName.isNotBlank()) {
                                         onAction(AppAction.CreateFile(fileName))
                                     }
                                     showCreateFileDialog = false
-                                }
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                             ) {
-                                Text(stringResource(R.string.save_action), color = SkylineColors.TextPrimary)
+                                Text(stringResource(R.string.save_action), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                             }
                         },
                         dismissButton = {
                             TextButton(onClick = { haptics.tap(); showCreateFileDialog = false }) {
-                                Text(stringResource(R.string.cancel), color = SkylineColors.TextDim)
+                                Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
                             }
                         },
-                        containerColor = SkylineColors.Surface,
-                        shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                        containerColor = colors.container,
+                        shape = RoundedCornerShape(28.dp)
                     )
                 }
 
+            }
+
+            val topReduced = com.ripple.filemanager.ui.expressive.LocalReducedMotion.current
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !isModalScreen && state.isSelectionMode && state.selectedFiles.isNotEmpty(),
+                enter = if (topReduced) {
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.snap())
+                } else {
+                    androidx.compose.animation.slideInVertically(
+                        animationSpec = com.ripple.filemanager.ui.expressive.ExpressiveMotion.IntOffsetSpringSpec
+                    ) { -it } + androidx.compose.animation.fadeIn(
+                        animationSpec = com.ripple.filemanager.ui.expressive.ExpressiveMotion.FastTween
+                    )
+                },
+                exit = if (topReduced) {
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.snap())
+                } else {
+                    androidx.compose.animation.slideOutVertically(
+                        animationSpec = com.ripple.filemanager.ui.expressive.ExpressiveMotion.IntOffsetExitTween
+                    ) { -it } + androidx.compose.animation.fadeOut(
+                        animationSpec = com.ripple.filemanager.ui.expressive.ExpressiveMotion.ExitTween
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+            ) {
+                ExpressiveSelectionBar(
+                    selectedCount = state.selectedFiles.size,
+                    selectedItems = selectedFileItems,
+                    onClearSelection = {
+                        haptics.tap()
+                        onAction(AppAction.ClearSelection)
+                    },
+                    onSelectAll = {
+                        haptics.tap()
+                        onAction(AppAction.SelectAll())
+                    },
+                    onSelectNone = {
+                        haptics.tap()
+                        onAction(AppAction.SelectNone)
+                    },
+                    onBatchRename = {
+                        haptics.tap()
+                        onAction(AppAction.SetShowBatchRenameDialog(true))
+                    },
+                    onRenameSingle = { path, newName ->
+                        onAction(AppAction.RenameFile(path, newName))
+                    },
+                    onBatchRenameSubmit = { baseName, extension, padding, startNumber, isPrefix, style ->
+                        onAction(AppAction.BatchRenameFiles(baseName, extension, padding, startNumber, isPrefix, style))
+                    },
+                    isRecycleBinEnabled = state.isRecycleBinEnabled,
+                    isDriveLocation = state.location == "drive" || state.location.startsWith("drive_id:"),
+                    onShare = {
+                        haptics.tap()
+                        val uris = selectedFileItems.mapNotNull { item ->
+                            runCatching {
+                                if (item.path.startsWith("content://")) {
+                                    android.net.Uri.parse(item.path)
+                                } else {
+                                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(item.path))
+                                }
+                            }.getOrNull()
+                        }
+                        if (uris.size == 1) {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "*/*"
+                                putExtra(Intent.EXTRA_STREAM, uris.first())
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Share file"))
+                        } else if (uris.size > 1) {
+                            val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                                type = "*/*"
+                                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Share files"))
+                        }
+                    },
+                    onCopy = {
+                        haptics.tap()
+                        onAction(AppAction.SetClipboard("copy"))
+                    },
+                    onCut = {
+                        haptics.tap()
+                        onAction(AppAction.SetClipboard("cut"))
+                    },
+                    onPaste = if (state.clipboardPaths.isNotEmpty()) {
+                        {
+                            haptics.tap()
+                            capturedTargetFolderName = state.currentFolderName ?: "Current Folder"
+                            onAction(AppAction.PasteClipboard(state.location))
+                            onAction(AppAction.ClearSelection)
+                        }
+                    } else null,
+                    onDelete = {
+                        haptics.delete()
+                        onAction(AppAction.DeleteSelectedFiles)
+                    },
+                    onMoveToVault = {
+                        haptics.tap()
+                        onAction(AppAction.MoveSelectedToVault)
+                    },
+                    onInstallApks = if (showInstallFab) {
+                        {
+                            haptics.tap()
+                            if (selectedApks.size == 1) {
+                                showSingleApkInstallPopup = !showSingleApkInstallPopup
+                                showBatchApkInstallPopup = false
+                            } else {
+                                showBatchApkInstallPopup = !showBatchApkInstallPopup
+                                showSingleApkInstallPopup = false
+                            }
+                        }
+                    } else null,
+                    isSingleApk = selectedApks.size == 1
+                )
             }
         }
         
@@ -3045,36 +2514,57 @@ fun MainContent(
                     isExtracting = false
                     extractTargetFile = null
                 } else {
-                    com.ripple.filemanager.ui.GradientAlertDialog(
+                    val colors = ExpressiveTheme.colors
+                    GradientAlertDialog(
                         onDismissRequest = {},
-                        title = { com.ripple.filemanager.ui.MonoLabel("EXTRACTING ZIP", color = com.ripple.filemanager.ui.theme.SkylineColors.Amber, fontSize = 14) },
+                        title = {
+                            Text(
+                                "Extracting archive",
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.text
+                            )
+                        },
                         text = {
                             Column {
-                                Text(stringResource(R.string.extracting_file, extractTargetFile!!.name), color = com.ripple.filemanager.ui.theme.SkylineColors.TextPrimary)
+                                Text(
+                                    stringResource(R.string.extracting_file, extractTargetFile!!.name),
+                                    fontFamily = LocalAppFont.current,
+                                    color = colors.text
+                                )
                                 Spacer(modifier = Modifier.height(16.dp))
                                 LinearProgressIndicator(
                                     progress = { state.extractProgress ?: 0f },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = com.ripple.filemanager.ui.theme.SkylineColors.Amber
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                                    color = colors.accent,
+                                    trackColor = colors.insetCard
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text(stringResource(R.string.extraction_progress_percent, ((state.extractProgress ?: 0f) * 100).toInt()), color = com.ripple.filemanager.ui.theme.SkylineColors.TextPrimary)
+                                Text(
+                                    stringResource(R.string.extraction_progress_percent, ((state.extractProgress ?: 0f) * 100).toInt()),
+                                    fontFamily = LocalAppFont.current,
+                                    fontSize = 13.sp,
+                                    color = colors.muted
+                                )
                             }
                         },
                         confirmButton = {
-                            TextButton(onClick = { onAction(AppAction.ToggleExtractPause) }) {
-                                Text(if (state.isExtractPaused) "RESUME" else "PAUSE", color = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+                            Button(
+                                onClick = { onAction(AppAction.ToggleExtractPause) },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
+                            ) {
+                                Text(if (state.isExtractPaused) "Resume" else "Pause", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                             }
                         },
                         dismissButton = {
-                            TextButton(onClick = { 
-                                onAction(AppAction.CancelExtract)
-                            }) {
-                                Text(stringResource(R.string.cancel), color = com.ripple.filemanager.ui.theme.SkylineColors.TextDim)
+                            TextButton(onClick = { onAction(AppAction.CancelExtract) }) {
+                                Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
                             }
                         },
-                        containerColor = com.ripple.filemanager.ui.theme.SkylineColors.Surface,
-                        shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                        containerColor = colors.container,
+                        shape = RoundedCornerShape(28.dp)
                     )
                 }
             }
@@ -3094,7 +2584,6 @@ fun MainContent(
         
         if (showArchiveOptionsFor != null) {
             val file = showArchiveOptionsFor!!
-            // Detect format via magic bytes; fall back to extension while async detection runs
             var isRar by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(file.name.lowercase().endsWith(".rar")) }
             androidx.compose.runtime.LaunchedEffect(file.path) {
                 val sourceUri = if (file.path.startsWith("content://")) android.net.Uri.parse(file.path) else android.net.Uri.fromFile(File(file.path))
@@ -3159,28 +2648,47 @@ fun MainContent(
         }
         
         if (state.extractResultPath != null) {
-            com.ripple.filemanager.ui.GradientAlertDialog(
+            val colors = ExpressiveTheme.colors
+            GradientAlertDialog(
                 onDismissRequest = { onAction(AppAction.ClearExtractResult) },
-                title = { com.ripple.filemanager.ui.MonoLabel("EXTRACTION COMPLETE", color = com.ripple.filemanager.ui.theme.SkylineColors.Amber, fontSize = 14) },
-                text = { Text(stringResource(R.string.extract_open_prompt)) },
+                title = {
+                    Text(
+                        "Extraction complete",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.text
+                    )
+                },
+                text = {
+                    Text(
+                        stringResource(R.string.extract_open_prompt),
+                        fontFamily = LocalAppFont.current,
+                        color = colors.muted
+                    )
+                },
                 confirmButton = {
-                    TextButton(onClick = { 
-                        val path = state.extractResultPath
-                        onAction(AppAction.ClearExtractResult)
-                        if (path != null) {
-                            onAction(AppAction.SetLocation(path))
-                        }
-                    }) {
-                        Text(stringResource(R.string.open_action), color = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+                    Button(
+                        onClick = {
+                            val path = state.extractResultPath
+                            onAction(AppAction.ClearExtractResult)
+                            if (path != null) {
+                                onAction(AppAction.SetLocation(path))
+                            }
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
+                    ) {
+                        Text(stringResource(R.string.open_action), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { onAction(AppAction.ClearExtractResult) }) {
-                        Text(stringResource(R.string.cancel), color = com.ripple.filemanager.ui.theme.SkylineColors.TextDim)
+                        Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
                     }
                 },
-                containerColor = com.ripple.filemanager.ui.theme.SkylineColors.Surface,
-                shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                containerColor = colors.container,
+                shape = RoundedCornerShape(28.dp)
             )
         }
         
@@ -3190,36 +2698,57 @@ fun MainContent(
             var renameText by remember { mutableStateOf(targetFile.name) }
 
             if (showRenameForThisFile) {
-                com.ripple.filemanager.ui.GradientAlertDialog(
+                val colors = ExpressiveTheme.colors
+                GradientAlertDialog(
                     onDismissRequest = { showRenameForThisFile = false },
-                    title = { com.ripple.filemanager.ui.MonoLabel("RENAME", color = com.ripple.filemanager.ui.expressive.ExpressiveTheme.colors.text, fontSize = 14) },
+                    title = {
+                        Text(
+                            "Rename",
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.text
+                        )
+                    },
                     text = {
                         OutlinedTextField(
                             value = renameText,
                             onValueChange = { renameText = it },
                             label = { Text("New name") },
                             singleLine = true,
-                            shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = colors.line.copy(alpha = 0.5f),
+                                focusedTextColor = colors.text,
+                                unfocusedTextColor = colors.text,
+                                focusedLabelColor = colors.accent,
+                                unfocusedLabelColor = colors.muted
+                            )
                         )
                     },
                     confirmButton = {
-                        TextButton(onClick = {
-                            if (renameText.isNotBlank()) {
-                                onAction(AppAction.RenameFile(targetFile.path, renameText.trim()))
-                            }
-                            showRenameForThisFile = false
-                            infoDialogFile = null
-                        }) {
-                            Text("SAVE", color = com.ripple.filemanager.ui.expressive.ExpressiveTheme.colors.accent)
+                        Button(
+                            onClick = {
+                                if (renameText.isNotBlank()) {
+                                    onAction(AppAction.RenameFile(targetFile.path, renameText.trim()))
+                                }
+                                showRenameForThisFile = false
+                                infoDialogFile = null
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
+                        ) {
+                            Text(stringResource(R.string.save_action), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                         }
                     },
                     dismissButton = {
                         TextButton(onClick = { showRenameForThisFile = false }) {
-                            Text("CANCEL", color = com.ripple.filemanager.ui.expressive.ExpressiveTheme.colors.muted)
+                            Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
                         }
                     },
-                    containerColor = com.ripple.filemanager.ui.expressive.ExpressiveTheme.colors.container,
-                    shape = getDynamicCornerShape(12f, state.cornerRoundness)
+                    containerColor = colors.container,
+                    shape = RoundedCornerShape(28.dp)
                 )
             }
 
@@ -3268,26 +2797,33 @@ fun MainContent(
         }
 
         if (state.isDownloading) {
+            val colors = ExpressiveTheme.colors
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.5f))
+                    .background(Color.Black.copy(alpha = 0.52f))
                     .clickable(enabled = false) {},
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 8.dp
+                    shape = RoundedCornerShape(28.dp),
+                    color = colors.container,
+                    border = BorderStroke(1.dp, colors.line.copy(alpha = colors.lineAlpha))
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier.padding(horizontal = 32.dp, vertical = 26.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        CircularProgressIndicator()
+                        ExpressiveCircularLoader(size = 38.dp, strokeWidth = 3.dp, color = colors.accent)
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text(stringResource(R.string.downloading_file), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.downloading_file),
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.text
+                        )
                     }
                 }
             }
@@ -3339,7 +2875,8 @@ fun MainContent(
         }
 
         if (showFirstTimeHideWarning) {
-            com.ripple.filemanager.ui.GradientAlertDialog(
+            val colors = ExpressiveTheme.colors
+            GradientAlertDialog(
                 onDismissRequest = {
                     showFirstTimeHideWarning = false
                     pendingHideFiles = emptyList()
@@ -3347,20 +2884,22 @@ fun MainContent(
                 title = {
                     Text(
                         "Hiding files",
-                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = ExpressiveTheme.colors.text
+                        color = colors.text
                     )
                 },
                 text = {
                     Text(
                         "Hiding renames the file so other apps can't see it. You can unhide it anytime from here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ExpressiveTheme.colors.muted
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 14.sp,
+                        color = colors.muted
                     )
                 },
                 confirmButton = {
-                    TextButton(
+                    Button(
                         onClick = {
                             showFirstTimeHideWarning = false
                             onAction(AppAction.SetHasSeenHideWarning(true))
@@ -3371,9 +2910,11 @@ fun MainContent(
                                 }
                                 pendingHideFiles = emptyList()
                             }
-                        }
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                     ) {
-                        Text("Got it", color = ExpressiveTheme.colors.accent, fontWeight = FontWeight.Medium)
+                        Text("Got it", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
@@ -3383,45 +2924,49 @@ fun MainContent(
                             pendingHideFiles = emptyList()
                         }
                     ) {
-                        Text(stringResource(R.string.cancel), color = ExpressiveTheme.colors.muted)
+                        Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
                     }
                 },
-                shape = getDynamicCornerShape(16f, state.cornerRoundness),
-                containerColor = ExpressiveTheme.colors.container
+                shape = RoundedCornerShape(28.dp),
+                containerColor = colors.container
             )
         }
 
         if (state.pendingHideConflict != null) {
+            val colors = ExpressiveTheme.colors
             val conflict = state.pendingHideConflict!!
-            com.ripple.filemanager.ui.GradientAlertDialog(
+            GradientAlertDialog(
                 onDismissRequest = {
                     onAction(AppAction.DismissHideConflict)
                 },
                 title = {
                     Text(
                         "Item already exists",
-                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = ExpressiveTheme.colors.text
+                        color = colors.text
                     )
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             "An item named \"${conflict.targetName}\" already exists in this destination.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = ExpressiveTheme.colors.text
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 14.sp,
+                            color = colors.text
                         )
                         Text(
                             "Would you like to overwrite it, rename to \"${conflict.suggestedName}\", or skip?",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ExpressiveTheme.colors.muted
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 13.sp,
+                            color = colors.muted
                         )
                     }
                 },
                 confirmButton = {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(
@@ -3429,14 +2974,16 @@ fun MainContent(
                                 onAction(AppAction.ResolveHideConflict(com.ripple.filemanager.data.core.ConflictResolution.Rename(conflict.suggestedName)))
                             }
                         ) {
-                            Text("Rename", color = ExpressiveTheme.colors.accent, fontWeight = FontWeight.Medium)
+                            Text("Rename", fontFamily = LocalAppFont.current, color = colors.accent, fontWeight = FontWeight.SemiBold)
                         }
-                        TextButton(
+                        Button(
                             onClick = {
                                 onAction(AppAction.ResolveHideConflict(com.ripple.filemanager.data.core.ConflictResolution.Overwrite))
-                            }
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                         ) {
-                            Text("Overwrite", color = ExpressiveTheme.colors.accent, fontWeight = FontWeight.Medium)
+                            Text("Overwrite", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 },
@@ -3446,89 +2993,153 @@ fun MainContent(
                             onAction(AppAction.DismissHideConflict)
                         }
                     ) {
-                        Text("Skip", color = ExpressiveTheme.colors.muted)
+                        Text("Skip", fontFamily = LocalAppFont.current, color = colors.muted)
                     }
                 },
-                shape = getDynamicCornerShape(16f, state.cornerRoundness),
-                containerColor = ExpressiveTheme.colors.container
+                shape = RoundedCornerShape(28.dp),
+                containerColor = colors.container
             )
         }
     }
 }
 
 @Composable
-fun Sidebar(currentLocation: String, onLocationSelected: (String) -> Unit, cornerRoundness: Float, modifier: Modifier = Modifier) {
+fun Sidebar(
+    state: AppState,
+    currentLocation: String,
+    onLocationSelected: (String) -> Unit,
+    cornerRoundness: Float,
+    modifier: Modifier = Modifier
+) {
+    val colors = ExpressiveTheme.colors
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
+    val totalGb = state.storageTotalGb.coerceAtLeast(1f)
+    val usedGb = (totalGb - state.storageFreeGb).coerceIn(0f, totalGb)
+    val usedFraction = (usedGb / totalGb).coerceIn(0f, 1f)
+    val pct = (usedFraction * 100f).toInt()
+    val freeText = String.format(java.util.Locale.US, "%.1f GB free", state.storageFreeGb)
+    val usedText = String.format(java.util.Locale.US, "%.1f GB", usedGb)
+    val totalText = String.format(java.util.Locale.US, "%.0f GB", totalGb)
+
     Column(
-        modifier = modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.8f)).windowInsetsPadding(WindowInsets.statusBars).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = modifier
+            .fillMaxHeight()
+            .background(colors.container)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 0.7f))
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-            Box(modifier = Modifier.size(46.dp).background(MaterialTheme.colorScheme.primary, getDynamicCornerShape(16f, cornerRoundness)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(colors.accent, OrionShapes.Cookie9Shape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column {
-                Text(stringResource(R.string.app_name_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                Text(stringResource(R.string.app_subtitle), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.app_name_title),
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.text
+                )
+                Text(
+                    stringResource(R.string.app_subtitle),
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 12.sp,
+                    color = colors.muted
+                )
             }
-        }
-
-        Button(
-            onClick = {},
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = getDynamicCornerShape(27f, cornerRoundness),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(R.string.create_action), fontWeight = FontWeight.ExtraBold)
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            NavButton("Home", "home", Icons.Default.Home, currentLocation, cornerRoundness, onLocationSelected)
-            NavButton("Recents", "recent", Icons.Default.Schedule, currentLocation, cornerRoundness, onLocationSelected)
-            NavButton("Pinned", "pinned", Icons.Default.PushPin, currentLocation, cornerRoundness, onLocationSelected)
-            NavButton("Drive", "drive", Icons.Default.Cloud, currentLocation, cornerRoundness, onLocationSelected)
-            NavButton("Trash", "trash", Icons.Default.Delete, currentLocation, cornerRoundness, onLocationSelected)
+            NavButton("Home", "home", Icons.Default.Home, currentLocation, cornerRoundness) { haptics.tap(); onLocationSelected(it) }
+            NavButton("Browse", android.os.Environment.getExternalStorageDirectory().absolutePath, Icons.Default.Folder, currentLocation, cornerRoundness) { haptics.tap(); onLocationSelected(it) }
+            NavButton("Send", "send", Icons.Default.SwapHoriz, currentLocation, cornerRoundness) { haptics.tap(); onLocationSelected(it) }
+            NavButton("Drive", "drive", Icons.Default.Cloud, currentLocation, cornerRoundness) { haptics.tap(); onLocationSelected(it) }
         }
-        
+
         Spacer(modifier = Modifier.weight(1f))
-        
-        Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, getDynamicCornerShape(22f, cornerRoundness)).padding(16.dp)) {
+
+        val (sbBg, sbFg) = orionTonal(ExpressiveTokens.OrionBlue)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(sbBg)
+                .padding(16.dp)
+        ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.device_storage_label), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.storage_percentage, 64), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.device_storage_label),
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sbFg
+                )
+                Text(
+                    stringResource(R.string.storage_percentage, pct),
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sbFg
+                )
             }
-            LinearProgressIndicator(progress = { 0.64f }, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).height(10.dp).clip(getDynamicCornerShape(5f, cornerRoundness)))
-            Text(stringResource(R.string.storage_usage_summary, "164 GB", "256 GB", "Photos and videos use the most space."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LinearProgressIndicator(
+                progress = { usedFraction },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).height(8.dp).clip(CircleShape),
+                color = sbFg,
+                trackColor = sbFg.copy(alpha = 0.22f)
+            )
+            Text(
+                "$freeText · $usedText / $totalText",
+                fontFamily = LocalAppFont.current,
+                fontSize = 12.sp,
+                color = sbFg.copy(alpha = 0.85f)
+            )
         }
     }
 }
 
 @Composable
 fun NavButton(label: String, id: String, icon: androidx.compose.ui.graphics.vector.ImageVector, currentId: String, cornerRoundness: Float, onSelect: (String) -> Unit) {
-    val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
+    val colors = ExpressiveTheme.colors
     val active = if (id == "drive") {
         currentId == "drive" || currentId.startsWith("drive_id:") ||
         currentId == "mega" || currentId.startsWith("mega_id:") ||
         currentId == "dropbox" || currentId.startsWith("dropbox_id:")
-    } else if (id == "home") {
-        currentId == "home" || currentId.startsWith(android.os.Environment.getExternalStorageDirectory().absolutePath)
+    } else if (id.startsWith("/")) {
+        currentId.startsWith("/")
     } else {
         currentId == id
     }
-    val bg = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-    val fg = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    val shape = if (active) getDynamicCornerShape(24f, cornerRoundness) else getDynamicCornerShape(18f, cornerRoundness)
-    
+    val bg = if (active) colors.accent else Color.Transparent
+    val fg = if (active) colors.ink else colors.muted
+    val shape = RoundedCornerShape(18.dp)
+
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).clip(shape).background(bg).clickable { onSelect(id) }.padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .orionSpringClick(shape) { onSelect(id) }
+            .background(bg, shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(24.dp))
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(21.dp))
         Spacer(modifier = Modifier.width(12.dp))
-        Text(label, color = fg, fontWeight = FontWeight.Bold)
+        Text(
+            label,
+            fontFamily = LocalAppFont.current,
+            fontSize = 14.5.sp,
+            color = fg,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+        )
     }
 }
 
@@ -3595,6 +3206,7 @@ fun BatchRenameDialog(
     onDismiss: () -> Unit,
     onRename: (String, String, Int, Int, Boolean, String) -> Unit
 ) {
+    val colors = ExpressiveTheme.colors
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
     var baseName by remember { mutableStateOf(initialBaseName) }
     var extension by remember { mutableStateOf(initialExtension) }
@@ -3611,90 +3223,94 @@ fun BatchRenameDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.95f)
+                .fillMaxWidth(0.92f)
                 .wrapContentHeight(),
-            shape = getDynamicCornerShape(28f, cornerRoundness),
-            color = com.ripple.filemanager.ui.theme.SkylineColors.Surface,
-            tonalElevation = 6.dp
+            shape = RoundedCornerShape(28.dp),
+            color = colors.container,
+            border = BorderStroke(1.dp, colors.line.copy(alpha = colors.lineAlpha))
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                com.ripple.filemanager.ui.MonoLabel(
-                    text = "BATCH RENAME",
-                    color = com.ripple.filemanager.ui.theme.SkylineColors.Amber,
-                    fontSize = 16
+                Text(
+                    text = "Batch rename",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.text
                 )
 
-                // Live Preview Section
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Live Preview",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                        
-                        val pad = paddingStr.toIntOrNull() ?: 0
-                        var currentStart = startNumberStr.toIntOrNull() ?: 1
-                        
-                        selectedFileNames.take(5).forEach { originalName ->
-                            val numString = currentStart.toString()
-                            val paddedNumStr = if (pad > numString.length) {
-                                "0".repeat(pad - numString.length) + numString
-                            } else {
-                                numString
-                            }
-                            
-                            val numberStr = when (numberingStyle) {
-                                "None" -> ""
-                                "(1)" -> "($paddedNumStr)"
-                                "0001" -> paddedNumStr
-                                else -> paddedNumStr
-                            }
-                            
-                            val newNameBuilder = StringBuilder()
-                            if (numberingStyle != "None") {
-                                if (isPrefix) {
-                                    newNameBuilder.append(numberStr)
-                                    if (numberingStyle == "0001") newNameBuilder.append("_") else newNameBuilder.append(" ")
-                                }
-                            }
-                            newNameBuilder.append(baseName)
-                            if (numberingStyle != "None") {
-                                if (!isPrefix) {
-                                    if (numberingStyle == "0001") newNameBuilder.append("_") else newNameBuilder.append(" ")
-                                    newNameBuilder.append(numberStr)
-                                }
-                            }
-                            if (extension.isNotEmpty()) {
-                                newNameBuilder.append(".").append(extension.removePrefix("."))
-                            }
-                            
+                // Live Preview Section (Orion segmented cards)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Live preview",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.muted,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                    val pad = paddingStr.toIntOrNull() ?: 0
+                    val previewNames = selectedFileNames.take(4)
+                    var currentStart = startNumberStr.toIntOrNull() ?: 1
+
+                    previewNames.forEachIndexed { idx, _ ->
+                        val numString = currentStart.toString()
+                        val paddedNumStr = if (pad > numString.length) {
+                            "0".repeat(pad - numString.length) + numString
+                        } else {
+                            numString
+                        }
+                        val numberStr = when (numberingStyle) {
+                            "None" -> ""
+                            "(1)" -> "($paddedNumStr)"
+                            "0001" -> paddedNumStr
+                            else -> paddedNumStr
+                        }
+                        val newNameBuilder = StringBuilder()
+                        if (numberingStyle != "None" && isPrefix) {
+                            newNameBuilder.append(numberStr)
+                            if (numberingStyle == "0001") newNameBuilder.append("_") else newNameBuilder.append(" ")
+                        }
+                        newNameBuilder.append(baseName)
+                        if (numberingStyle != "None" && !isPrefix) {
+                            if (numberingStyle == "0001") newNameBuilder.append("_") else newNameBuilder.append(" ")
+                            newNameBuilder.append(numberStr)
+                        }
+                        if (extension.isNotEmpty()) {
+                            newNameBuilder.append(".").append(extension.removePrefix("."))
+                        }
+                        val rowShape = orionSegmentedShape(idx, previewNames.size, outerRadius = 16.dp, innerRadius = 5.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(rowShape)
+                                .background(colors.card)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
                             Text(
                                 text = newNameBuilder.toString().trim(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            currentStart++
-                        }
-                        if (selectedFileNames.size > 5) {
-                            Text(
-                                text = "And ${selectedFileNames.size - 5} more...",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp)
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 13.sp,
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+                        currentStart++
+                    }
+                    if (selectedFileNames.size > 4) {
+                        Text(
+                            text = "+${selectedFileNames.size - 4} more files",
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 11.5.sp,
+                            color = colors.muted,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
                 }
-                
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = baseName,
@@ -3702,7 +3318,13 @@ fun BatchRenameDialog(
                         label = { Text(stringResource(R.string.base_name_label)) },
                         modifier = Modifier.weight(2f),
                         singleLine = true,
-                        shape = getDynamicCornerShape(12f, cornerRoundness)
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.line.copy(alpha = 0.5f),
+                            focusedTextColor = colors.text,
+                            unfocusedTextColor = colors.text
+                        )
                     )
                     OutlinedTextField(
                         value = extension,
@@ -3710,24 +3332,32 @@ fun BatchRenameDialog(
                         label = { Text(stringResource(R.string.file_type_label)) },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        shape = getDynamicCornerShape(12f, cornerRoundness)
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.line.copy(alpha = 0.5f),
+                            focusedTextColor = colors.text,
+                            unfocusedTextColor = colors.text
+                        )
                     )
                 }
 
-                Text(stringResource(R.string.numbering_style_label), style = MaterialTheme.typography.labelMedium)
+                Text(
+                    stringResource(R.string.numbering_style_label),
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.muted
+                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState())
                 ) {
                     listOf("None", "(1)", "0001").forEach { style ->
-                        FilterChip(
+                        OrionChoicePill(
                             selected = numberingStyle == style,
-                            onClick = { numberingStyle = style },
-                            label = { Text(style) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = com.ripple.filemanager.ui.theme.SkylineColors.Amber,
-                                selectedLabelColor = Color(0xFF161009)
-                            )
+                            label = style,
+                            onClick = { haptics.tap(); numberingStyle = style }
                         )
                     }
                 }
@@ -3740,7 +3370,13 @@ fun BatchRenameDialog(
                             label = { Text(stringResource(R.string.starts_from_label)) },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            shape = getDynamicCornerShape(12f, cornerRoundness)
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = colors.line.copy(alpha = 0.5f),
+                                focusedTextColor = colors.text,
+                                unfocusedTextColor = colors.text
+                            )
                         )
                         OutlinedTextField(
                             value = paddingStr,
@@ -3748,30 +3384,27 @@ fun BatchRenameDialog(
                             label = { Text(stringResource(R.string.leading_zeros_label)) },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            shape = getDynamicCornerShape(12f, cornerRoundness)
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = colors.line.copy(alpha = 0.5f),
+                                focusedTextColor = colors.text,
+                                unfocusedTextColor = colors.text
+                            )
                         )
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { haptics.tap(); isPrefix = true }) {
-                            RadioButton(
-                                selected = isPrefix,
-                                onClick = { isPrefix = true },
-                                colors = RadioButtonDefaults.colors(selectedColor = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
-                            )
-                            Text(stringResource(R.string.prefix_label))
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { haptics.tap(); isPrefix = false }) {
-                            RadioButton(
-                                selected = !isPrefix,
-                                onClick = { isPrefix = false },
-                                colors = RadioButtonDefaults.colors(selectedColor = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
-                            )
-                            Text(stringResource(R.string.suffix_label))
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OrionChoicePill(
+                            selected = isPrefix,
+                            label = stringResource(R.string.prefix_label),
+                            onClick = { haptics.tap(); isPrefix = true }
+                        )
+                        OrionChoicePill(
+                            selected = !isPrefix,
+                            label = stringResource(R.string.suffix_label),
+                            onClick = { haptics.tap(); isPrefix = false }
+                        )
                     }
                 }
 
@@ -3781,14 +3414,14 @@ fun BatchRenameDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "${selectedFileNames.size} files selected",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "${selectedFileNames.size} selected",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 12.sp,
+                        color = colors.muted
                     )
-                    
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = onDismiss) {
-                            Text(stringResource(R.string.cancel), color = com.ripple.filemanager.ui.theme.SkylineColors.TextDim)
+                            Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
                         }
                         Button(
                             onClick = {
@@ -3796,9 +3429,10 @@ fun BatchRenameDialog(
                                 val start = startNumberStr.toIntOrNull() ?: 1
                                 onRename(baseName, extension, pad, start, isPrefix, numberingStyle)
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = com.ripple.filemanager.ui.theme.SkylineColors.Amber, contentColor = Color(0xFF161009))
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                         ) {
-                            Text(stringResource(R.string.rename_action))
+                            Text(stringResource(R.string.rename_action), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -3984,7 +3618,7 @@ fun GradientProgressIndicator(
 ) {
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
     val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "gradient")
-    val offset by infiniteTransition.animateFloat(
+    val offsetState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1000f,
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
@@ -3994,23 +3628,19 @@ fun GradientProgressIndicator(
         label = "offset"
     )
 
-    val brush = androidx.compose.ui.graphics.Brush.linearGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.tertiary,
-            MaterialTheme.colorScheme.secondary,
-            MaterialTheme.colorScheme.primary
-        ),
-        start = androidx.compose.ui.geometry.Offset(offset, 0f),
-        end = androidx.compose.ui.geometry.Offset(offset + 500f, 0f),
-        tileMode = androidx.compose.ui.graphics.TileMode.Mirror
-    )
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val gradientColors = androidx.compose.runtime.remember(primaryColor, tertiaryColor, secondaryColor) {
+        listOf(primaryColor, tertiaryColor, secondaryColor, primaryColor)
+    }
 
     androidx.compose.foundation.Canvas(modifier = modifier) {
         val width = size.width
         val height = size.height
         val progressWidth = width * progress
         val strokeW = height
+        val offset = offsetState.value
 
         // Draw track
         drawLine(
@@ -4023,6 +3653,12 @@ fun GradientProgressIndicator(
 
         // Draw progress with gradient
         if (progressWidth > 0) {
+            val brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                colors = gradientColors,
+                start = androidx.compose.ui.geometry.Offset(offset, 0f),
+                end = androidx.compose.ui.geometry.Offset(offset + 500f, 0f),
+                tileMode = androidx.compose.ui.graphics.TileMode.Mirror
+            )
             drawLine(
                 brush = brush,
                 start = androidx.compose.ui.geometry.Offset(0f, height / 2),
@@ -4098,104 +3734,349 @@ fun StorageCard(
 
 @Composable
 fun AuthDialog(
+    reason: com.ripple.filemanager.AuthReason?,
     errorMessage: String?,
+    isBiometricEnabled: Boolean,
+    isDefaultPassword: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (password: String?) -> Unit,
     onShowToast: ((String) -> Unit)? = null
 ) {
-    val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
-    var password by remember { mutableStateOf("") }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = context.getSharedPreferences("sift_prefs", android.content.Context.MODE_PRIVATE)
-    val biometricEnabled = prefs.getBoolean("lock_biometric_enabled", false)
-    var biometricFailures by remember { mutableStateOf(0) }
-    var showPasswordField by remember { mutableStateOf(!biometricEnabled) }
-    
-    // Auto trigger biometric if enabled
-    LaunchedEffect(Unit) {
-        if (biometricEnabled && context is androidx.fragment.app.FragmentActivity) {
-            var biometricPrompt: androidx.biometric.BiometricPrompt? = null
-            val executor = androidx.core.content.ContextCompat.getMainExecutor(context)
-            val callback = object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
-                    super.onAuthenticationSucceeded(result)
-                    // Auth directly without password
-                    onConfirm(null)
-                }
-                override fun onAuthenticationFailed() {
-                    super.onAuthenticationFailed()
-                    biometricFailures++
-                    if (biometricFailures >= 3) {
-                        biometricPrompt?.cancelAuthentication()
-                        val msg = context.getString(R.string.fingerprint_failed_fallback)
-                        if (onShowToast != null) {
-                            onShowToast(msg)
-                        } else {
-                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
-                        }
-                        showPasswordField = true
-                    }
-                }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    super.onAuthenticationError(errorCode, errString)
-                    showPasswordField = true
-                }
-            }
-            biometricPrompt = androidx.biometric.BiometricPrompt(context, executor, callback)
-            val promptInfo = androidx.biometric.BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Authenticate")
-                .setSubtitle("Use your device credential to verify access")
-                .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-                .build()
-            biometricPrompt.authenticate(promptInfo)
-        }
+    val colors = ExpressiveTheme.colors
+    val context = LocalContext.current
+    val activity = remember(context) { context.findFragmentActivity() }
+    val prefs = remember { context.getSharedPreferences("sift_prefs", android.content.Context.MODE_PRIVATE) }
+    val biometricActive = isBiometricEnabled || prefs.getBoolean("lock_biometric_enabled", false)
+    val biometricReady = remember(context) {
+        checkBiometricAvailability(context) == BiometricAvailability.READY || canAuthenticateDeviceCredential(context)
     }
 
-    if (showPasswordField) {
-        com.ripple.filemanager.ui.GradientAlertDialog(
-            onDismissRequest = onDismiss,
-            containerColor = com.ripple.filemanager.ui.theme.SkylineColors.Surface,
-            shape = com.ripple.filemanager.ui.getDynamicCornerShape(12f, 0.5f),
-            title = {
-                com.ripple.filemanager.ui.MonoLabel(
-                    text = "AUTHENTICATE",
-                    color = com.ripple.filemanager.ui.theme.SkylineColors.Amber,
-                    fontSize = 14
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(stringResource(R.string.enter_global_password)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        shape = com.ripple.filemanager.ui.getDynamicCornerShape(12f, 0.5f)
-                    )
-                    if (errorMessage != null) {
-                        Text(text = errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(
-                    onClick = { 
-                        if (password.isNotEmpty()) {
-                            onConfirm(password)
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.verify_action), color = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
-                }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.cancel), color = com.ripple.filemanager.ui.theme.SkylineColors.TextDim)
+    var password by remember { mutableStateOf("") }
+    var biometricHint by remember { mutableStateOf<String?>(null) }
+
+    val titleText = if (reason == com.ripple.filemanager.AuthReason.OPEN_VAULT) "Unlock Vault" else "Authenticate"
+    val subtitleText = if (reason == com.ripple.filemanager.AuthReason.OPEN_VAULT) {
+        "Verify your identity to access Vault"
+    } else {
+        "Use your fingerprint or lock password"
+    }
+
+    fun triggerBiometric() {
+        val hostActivity = activity ?: return
+        launchBiometricPrompt(
+            activity = hostActivity,
+            title = titleText,
+            subtitle = subtitleText,
+            onSuccess = { onConfirm(null) },
+            onFallbackToPassword = { msg ->
+                if (!msg.isNullOrBlank()) {
+                    biometricHint = msg
+                    onShowToast?.invoke(msg)
                 }
             }
         )
+    }
+
+    LaunchedEffect(biometricActive, activity) {
+        if (biometricActive && biometricReady && activity != null) {
+            triggerBiometric()
+        }
+    }
+
+    GradientAlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.container,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OrionTonalIcon(
+                    icon = if (reason == com.ripple.filemanager.AuthReason.OPEN_VAULT) Icons.Outlined.EnhancedEncryption else Icons.Outlined.Lock,
+                    accent = if (reason == com.ripple.filemanager.AuthReason.OPEN_VAULT) ExpressiveTokens.OrionIndigo else ExpressiveTokens.OrionAmber,
+                    size = 40.dp,
+                    shape = OrionShapes.Cookie9Shape
+                )
+                Column {
+                    Text(
+                        text = titleText,
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.text
+                    )
+                    if (isDefaultPassword) {
+                        Text(
+                            text = "Default password: 0000",
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 11.5.sp,
+                            color = colors.muted
+                        )
+                    }
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.enter_global_password)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.line.copy(alpha = 0.5f),
+                        focusedTextColor = colors.text,
+                        unfocusedTextColor = colors.text
+                    )
+                )
+                if (biometricActive && biometricReady && activity != null) {
+                    OutlinedButton(
+                        onClick = { triggerBiometric() },
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, colors.line.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Fingerprint,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Use Fingerprint",
+                            fontFamily = LocalAppFont.current,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.text
+                        )
+                    }
+                }
+                if (biometricHint != null) {
+                    Text(
+                        text = biometricHint!!,
+                        fontFamily = LocalAppFont.current,
+                        color = colors.muted,
+                        fontSize = 12.sp
+                    )
+                }
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage,
+                        fontFamily = LocalAppFont.current,
+                        color = ExpressiveTokens.OrionRose,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (password.isNotEmpty()) {
+                        onConfirm(password)
+                    }
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
+            ) {
+                Text(stringResource(R.string.verify_action), fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.muted)
+            }
+        }
+    )
+}
+
+@Composable
+fun AppLockOverlay(
+    isBiometricEnabled: Boolean,
+    isDefaultPassword: Boolean,
+    errorMessage: String?,
+    onUnlock: (password: String?) -> Unit
+) {
+    val colors = ExpressiveTheme.colors
+    val context = LocalContext.current
+    val activity = remember(context) { context.findFragmentActivity() }
+    val prefs = remember { context.getSharedPreferences("sift_prefs", android.content.Context.MODE_PRIVATE) }
+    val biometricActive = isBiometricEnabled || prefs.getBoolean("lock_biometric_enabled", false)
+    val biometricReady = remember(context) {
+        checkBiometricAvailability(context) == BiometricAvailability.READY || canAuthenticateDeviceCredential(context)
+    }
+
+    var password by remember { mutableStateOf("") }
+    var biometricHint by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = true) {}
+
+    fun triggerBiometric() {
+        val hostActivity = activity ?: return
+        launchBiometricPrompt(
+            activity = hostActivity,
+            title = "Unlock Filo",
+            subtitle = "Verify your identity to continue",
+            onSuccess = { onUnlock(null) },
+            onFallbackToPassword = { msg ->
+                if (!msg.isNullOrBlank()) {
+                    biometricHint = msg
+                }
+            }
+        )
+    }
+
+    LaunchedEffect(biometricActive, activity) {
+        if (biometricActive && biometricReady && activity != null) {
+            triggerBiometric()
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = colors.bg
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .imePadding()
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(colors.container)
+                    .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(30.dp))
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                OrionTonalIcon(
+                    icon = Icons.Outlined.Lock,
+                    accent = ExpressiveTokens.OrionIndigo,
+                    size = 64.dp,
+                    shape = OrionShapes.Cookie9Shape
+                )
+
+                Text(
+                    text = "Filo is locked",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.text
+                )
+
+                Text(
+                    text = if (biometricActive && biometricReady) {
+                        "Use fingerprint or your lock password to unlock"
+                    } else {
+                        "Enter your lock password to unlock"
+                    },
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 13.sp,
+                    color = colors.muted,
+                    textAlign = TextAlign.Center
+                )
+
+                if (isDefaultPassword) {
+                    Text(
+                        text = "Default password is 0000",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 12.sp,
+                        color = colors.accent
+                    )
+                }
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.enter_global_password)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.card,
+                        unfocusedContainerColor = colors.card,
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
+                        focusedTextColor = colors.text,
+                        unfocusedTextColor = colors.text
+                    )
+                )
+
+                if (biometricHint != null) {
+                    Text(
+                        text = biometricHint!!,
+                        fontFamily = LocalAppFont.current,
+                        color = colors.muted,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage,
+                        fontFamily = LocalAppFont.current,
+                        color = ExpressiveTokens.OrionRose,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        if (password.isNotEmpty()) {
+                            onUnlock(password)
+                        }
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Text(
+                        text = "Unlock",
+                        fontFamily = LocalAppFont.current,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
+                    )
+                }
+
+                if (biometricActive && biometricReady && activity != null) {
+                    OutlinedButton(
+                        onClick = { triggerBiometric() },
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, colors.line.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Fingerprint,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Use Fingerprint",
+                            fontFamily = LocalAppFont.current,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.text
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -14,7 +14,7 @@ class MegaClient(private val context: Context) {
     
     internal val megaApi: MegaApi by lazy {
         val cacheDir = context.cacheDir.absolutePath
-        MegaApi(appKey, cacheDir, "RippleFiles/1.0")
+        MegaApi(appKey, cacheDir, "Filo/1.0")
     }
 
     suspend fun login(email: String, password: String): Boolean = suspendCancellableCoroutine { cont ->

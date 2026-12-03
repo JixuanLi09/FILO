@@ -29,18 +29,28 @@ import com.ripple.filemanager.ui.getFolderAccent
 import java.io.File
 import java.util.Locale
 
+private val thumbImageExts = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
+private val thumbVideoExts = setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "ts", "m4v")
+private val thumbAudioExts = setOf("mp3", "flac", "wav", "m4a", "ogg", "aac", "opus", "wma")
+private val thumbDocExts = setOf("doc", "docx", "txt", "rtf", "odt")
+private val thumbAllDocExts = setOf("pdf", "doc", "docx", "txt", "xls", "xlsx", "ppt", "pptx", "rtf", "odt")
+private val thumbSpreadsheetExts = setOf("xls", "xlsx", "csv")
+private val thumbSlideExts = setOf("ppt", "pptx")
+private val thumbApkExts = setOf("apk", "xapk", "apks")
+private val thumbArchiveExts = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
+private val thumbPreviewExts = setOf(
+    "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif",
+    "mp4", "mkv", "mov", "webm", "avi", "3gp", "ts", "m4v",
+    "pdf", "docx", "pptx", "xlsx", "apk"
+)
+private val thumbTypes = setOf("image", "video", "doc")
+
 fun hasThumbnail(file: FileItem): Boolean {
     if (file.type == "folder") return false
     val ext = file.name.substringAfterLast('.', "").lowercase(Locale.getDefault())
     return file.thumbnailLink != null || (
         file.path.isNotEmpty() && (
-            file.type in setOf("image", "video", "doc") ||
-            ext in setOf(
-                "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif",
-                "mp4", "mkv", "mov", "webm", "avi", "3gp", "ts", "m4v",
-                "pdf", "docx", "pptx", "xlsx", "apk",
-                "txt", "log", "md", "json", "xml", "kt", "java", "py", "html", "css", "js"
-            )
+            file.type in thumbTypes || ext in thumbPreviewExts
         )
     )
 }
@@ -48,12 +58,12 @@ fun hasThumbnail(file: FileItem): Boolean {
 fun fileCategoryForName(name: String): String {
     val ext = name.substringAfterLast('.', "").lowercase(Locale.getDefault())
     return when (ext) {
-        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif" -> "images"
-        "mp4", "mkv", "mov", "webm", "avi", "3gp", "ts", "m4v" -> "videos"
-        "mp3", "flac", "wav", "m4a", "ogg", "aac", "opus", "wma" -> "audio"
-        "pdf", "doc", "docx", "txt", "xls", "xlsx", "ppt", "pptx", "rtf", "odt" -> "docs"
-        "apk", "xapk", "apks" -> "apps"
-        "zip", "rar", "7z", "tar", "gz", "bz2", "xz" -> "archives"
+        in thumbImageExts -> "images"
+        in thumbVideoExts -> "videos"
+        in thumbAudioExts -> "audio"
+        in thumbAllDocExts -> "docs"
+        in thumbApkExts -> "apps"
+        in thumbArchiveExts -> "archives"
         else -> "large"
     }
 }
@@ -61,15 +71,15 @@ fun fileCategoryForName(name: String): String {
 fun fileIconForFile(type: String, ext: String): ImageVector {
     return when {
         type == "folder" -> Icons.Outlined.Folder
-        type == "image" || ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif") -> Icons.Outlined.Image
-        type == "video" || ext in setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "ts", "m4v") -> Icons.Outlined.VideoFile
-        type == "audio" || ext in setOf("mp3", "flac", "wav", "m4a", "ogg", "aac", "opus", "wma") -> Icons.Outlined.AudioFile
+        type == "image" || ext in thumbImageExts -> Icons.Outlined.Image
+        type == "video" || ext in thumbVideoExts -> Icons.Outlined.VideoFile
+        type == "audio" || ext in thumbAudioExts -> Icons.Outlined.AudioFile
         ext == "pdf" -> Icons.Outlined.PictureAsPdf
-        ext in setOf("doc", "docx", "txt", "rtf", "odt") -> Icons.Outlined.Description
-        ext in setOf("xls", "xlsx", "csv") -> Icons.Outlined.TableChart
-        ext in setOf("ppt", "pptx") -> Icons.Outlined.Slideshow
-        ext in setOf("apk", "xapk", "apks") -> Icons.Outlined.Android
-        ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz") -> Icons.Outlined.Archive
+        ext in thumbDocExts -> Icons.Outlined.Description
+        ext in thumbSpreadsheetExts -> Icons.Outlined.TableChart
+        ext in thumbSlideExts -> Icons.Outlined.Slideshow
+        ext in thumbApkExts -> Icons.Outlined.Android
+        ext in thumbArchiveExts -> Icons.Outlined.Archive
         else -> Icons.AutoMirrored.Outlined.InsertDriveFile
     }
 }
@@ -127,9 +137,13 @@ fun ExpressiveFileThumbnail(
                     }
                 }
                 if (model != null) {
-                    val request = remember(model) {
+                    val targetPx = if (size.value >= 64f) 320 else 160
+                    val request = remember(model, targetPx, isVideo) {
                         ImageRequest.Builder(context)
                             .data(model)
+                            .size(targetPx)
+                            .allowRgb565(true)
+                            .crossfade(false)
                             .apply {
                                 if (isVideo) {
                                     videoFrameMillis(1000L)

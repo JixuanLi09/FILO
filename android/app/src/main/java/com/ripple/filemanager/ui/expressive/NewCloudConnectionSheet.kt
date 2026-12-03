@@ -1,24 +1,26 @@
 package com.ripple.filemanager.ui.expressive
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ripple.filemanager.ui.theme.LocalAppFont
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,37 +39,29 @@ fun NewCloudConnectionSheet(
     val colors = ExpressiveTheme.colors
 
     val options = listOf(
-        CloudOption("Mega", Icons.Outlined.Cloud, "archives") {
-            onDismissRequest()
-            onConnectMega()
+        CloudOption("Mega", Icons.Outlined.Cloud, ExpressiveColors.OrionRose) {
+            onDismissRequest(); onConnectMega()
         },
-        CloudOption("Dropbox", Icons.Outlined.Cloud, "videos") {
-            onDismissRequest()
-            onConnectDropbox()
+        CloudOption("Dropbox", Icons.Outlined.Cloud, ExpressiveColors.OrionBlue) {
+            onDismissRequest(); onConnectDropbox()
         },
-        CloudOption("Nextcloud", Icons.Outlined.CloudSync, "downloads") {
-            onDismissRequest()
-            onConnectNextcloud()
+        CloudOption("Nextcloud", Icons.Outlined.CloudSync, ExpressiveColors.OrionSky) {
+            onDismissRequest(); onConnectNextcloud()
         },
-        CloudOption("WebDAV", Icons.Outlined.Http, "docs") {
-            onDismissRequest()
-            onConnectWebDav()
+        CloudOption("WebDAV", Icons.Outlined.Http, ExpressiveColors.OrionPurple) {
+            onDismissRequest(); onConnectWebDav()
         },
-        CloudOption("SFTP", Icons.Outlined.Security, "apps") {
-            onDismissRequest()
-            onConnectSftp()
+        CloudOption("SFTP", Icons.Outlined.Security, ExpressiveColors.OrionGreen) {
+            onDismissRequest(); onConnectSftp()
         },
-        CloudOption("FTP", Icons.Outlined.FolderShared, "audio") {
-            onDismissRequest()
-            onConnectFtp()
+        CloudOption("FTP", Icons.Outlined.FolderShared, ExpressiveColors.OrionTeal) {
+            onDismissRequest(); onConnectFtp()
         },
-        CloudOption("SMB", Icons.Outlined.Dns, "large") {
-            onDismissRequest()
-            onConnectSmb()
+        CloudOption("SMB", Icons.Outlined.Dns, ExpressiveColors.OrionIndigo) {
+            onDismissRequest(); onConnectSmb()
         },
-        CloudOption("Google", Icons.Outlined.Cloud, "images") {
-            onDismissRequest()
-            onConnectGoogleDrive()
+        CloudOption("Google", Icons.Outlined.Cloud, ExpressiveColors.OrionAmber) {
+            onDismissRequest(); onConnectGoogleDrive()
         }
     )
 
@@ -76,32 +70,55 @@ fun NewCloudConnectionSheet(
         sheetState = sheetState,
         dragHandle = null,
         containerColor = colors.container,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        ExpressiveSheetContent(title = "New cloud connection") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.container)
+                .navigationBarsPadding()
+                .padding(bottom = 26.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.muted.copy(alpha = 0.35f))
+                    .align(Alignment.CenterHorizontally)
+            )
+
+            OrionSheetTitle(
+                title = "New cloud connection",
+                subtitle = "Choose a cloud drive or network protocol",
+                icon = Icons.Outlined.CloudQueue,
+                accent = ExpressiveColors.OrionBlue
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Row 1 (4 items)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    options.take(4).forEach { option ->
-                        CloudOptionTile(option = option, modifier = Modifier.weight(1f))
+                    options.take(4).forEachIndexed { idx, option ->
+                        CloudOptionTile(option = option, blobIndex = idx, modifier = Modifier.weight(1f))
                     }
                 }
 
-                // Row 2 (4 items)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    options.drop(4).take(4).forEach { option ->
-                        CloudOptionTile(option = option, modifier = Modifier.weight(1f))
+                    options.drop(4).take(4).forEachIndexed { idx, option ->
+                        CloudOptionTile(option = option, blobIndex = idx + 4, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -112,42 +129,45 @@ fun NewCloudConnectionSheet(
 private data class CloudOption(
     val title: String,
     val icon: ImageVector,
-    val category: String,
+    val accent: Color,
     val onClick: () -> Unit
 )
 
 @Composable
 private fun CloudOptionTile(
     option: CloudOption,
+    blobIndex: Int,
     modifier: Modifier = Modifier
 ) {
     val colors = ExpressiveTheme.colors
-    val pastel = ExpressiveTokens.categoryPastel(option.category)
+    val (tonalBg, tonalFg) = orionTonal(option.accent)
+    val shape = RoundedPolygonShape(OrionShapes.BlobPolygons[blobIndex % OrionShapes.BlobPolygons.size])
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = option.onClick
-            )
-            .padding(vertical = 4.dp),
+            .orionSpringClick(RoundedCornerShape(16.dp), onClick = option.onClick)
+            .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CookieIcon(
-            icon = option.icon,
-            bgColor = pastel,
-            iconTint = ExpressiveTokens.OnPastel,
-            size = 52.dp,
-            lobes = cookieLobesForName(option.title)
-        )
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .background(tonalBg, shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = option.icon,
+                contentDescription = option.title,
+                tint = tonalFg,
+                modifier = Modifier.size(23.dp)
+            )
+        }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = option.title,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            fontFamily = com.ripple.filemanager.ui.theme.LocalAppFont.current,
+            fontFamily = LocalAppFont.current,
             color = colors.text,
             maxLines = 1
         )

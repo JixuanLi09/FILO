@@ -2,6 +2,7 @@ package com.ripple.filemanager.ui
 
 import com.ripple.filemanager.ui.expressive.CookieIcon
 import com.ripple.filemanager.ui.expressive.ExpressiveMotion
+import com.ripple.filemanager.ui.expressive.ExpressiveTheme
 import com.ripple.filemanager.ui.theme.ProvideSkylineLedgerColors
 import kotlinx.collections.immutable.persistentListOf
 import androidx.compose.animation.togetherWith
@@ -105,64 +106,39 @@ sealed class FolderListUiState {
     data class Error(val message: String = "") : FolderListUiState()
 }
 
+private val textPreviewExtensions = setOf(".txt", ".json", ".md", ".csv", ".xml", ".log", ".kt", ".java", ".py", ".html")
+
 @Composable
 fun FolderSkeletonCard(index: Int, isListMode: Boolean, cornerRoundness: Float, gridColumns: Int) {
-    val shimmerColors = listOf(
-        androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
-        androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant,
-        androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
-    )
-    
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val durationScale = android.provider.Settings.Global.getFloat(
-        context.contentResolver,
-        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-        1f
-    )
-    
-    val brush = if (durationScale == 0f) {
-        androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color(0xFF1F1810))
+    val colors = com.ripple.filemanager.ui.expressive.ExpressiveTheme.colors
+    val reduced = com.ripple.filemanager.ui.expressive.LocalReducedMotion.current
+
+    val alphaState = if (reduced) {
+        null
     } else {
         val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer")
-        val translateAnim by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1000f,
+        transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.9f,
             animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                animation = androidx.compose.animation.core.tween(1300, easing = androidx.compose.animation.core.LinearEasing),
-                repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                animation = androidx.compose.animation.core.tween(900, delayMillis = (index * 60).coerceAtMost(300), easing = androidx.compose.animation.core.LinearEasing),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
             ),
-            label = "shimmerTranslate"
-        )
-        androidx.compose.ui.graphics.Brush.linearGradient(
-            colors = shimmerColors,
-            start = androidx.compose.ui.geometry.Offset(translateAnim - 300f - index * 80f, 0f),
-            end = androidx.compose.ui.geometry.Offset(translateAnim - index * 80f, 0f)
+            label = "shimmerAlpha"
         )
     }
 
-    val dynamicRadius = (24f * (cornerRoundness * 2)).coerceIn(0f, 100f)
-    val shape = RoundedCornerShape(dynamicRadius.dp)
-    
-    // Instead of using BlobShape for the whole card, wait! The real folder card uses RoundedCornerShape(dynamicRadius.dp).
-    // Let's use BlobShape as the user requested "die-cut folder-tab shape (same clip/notch as real folder cards)".
-    
-    if (isListMode) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(84.dp)
-                .clip(shape)
-                .background(brush)
-        )
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(shape)
-                .background(brush)
-        )
-    }
+    val dynamicRadius = (22f * (cornerRoundness * 2)).coerceIn(8f, 28f)
+    val shape = remember(dynamicRadius) { RoundedCornerShape(dynamicRadius.dp) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (isListMode) Modifier.height(74.dp) else Modifier.aspectRatio(1f))
+            .graphicsLayer { alpha = alphaState?.value ?: 0.7f }
+            .clip(shape)
+            .background(colors.container)
+    )
 }
 
 @Composable
@@ -199,20 +175,21 @@ fun FileGrid(
     onItemPositioned: (Int, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> }
 ) {
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
-    val hapticOnFileClick: (FileItem) -> Unit = { file ->
-        haptics.fileOpen()
-        onFileClick(file)
+    val hapticOnFileClick: (FileItem) -> Unit = remember(haptics, onFileClick) {
+        { file ->
+            haptics.fileOpen()
+            onFileClick(file)
+        }
     }
-    val hapticOnFileLongClick: (FileItem) -> Unit = { file ->
-        haptics.tap()
-        onFileLongClick(file)
+    val hapticOnFileLongClick: (FileItem) -> Unit = remember(haptics, onFileLongClick) {
+        { file ->
+            haptics.tap()
+            onFileLongClick(file)
+        }
     }
     val context = LocalContext.current
     val customImageLoader = remember(context) {
-        coil.ImageLoader.Builder(context).components {
-            add(coil.decode.VideoFrameDecoder.Factory())
-            add(DocumentThumbnailFetcher.Factory())
-        }.build()
+        coil.Coil.imageLoader(context)
     }
     
     var showFullNameSheetFor by remember { mutableStateOf<MediaFileUiModel?>(null) }
@@ -230,7 +207,7 @@ fun FileGrid(
     Column(modifier = modifier.fillMaxSize()) {
         header()
         
-        val reducedMotion = ExpressiveMotion.isReducedMotion()
+        val reducedMotion = com.ripple.filemanager.ui.expressive.LocalReducedMotion.current
         androidx.compose.animation.AnimatedContent(
             targetState = isListMode,
             transitionSpec = {
@@ -444,7 +421,7 @@ fun FileGridCard(file: FileItem, isSelected: Boolean, imageLoader: coil.ImageLoa
         }
     }
 
-    val isMediaOrDoc = file.type == "image" || file.type == "video" || file.type == "doc" || listOf(".txt", ".json", ".md", ".csv", ".xml", ".log", ".kt", ".java", ".py", ".html").any { file.name.endsWith(it, ignoreCase = true) }
+    val isMediaOrDoc = file.type == "image" || file.type == "video" || file.type == "doc" || textPreviewExtensions.any { file.name.endsWith(it, ignoreCase = true) }
 
     // SKYLINE LEDGER RESKIN: Use hard-edged tiles for folders (and other non-media)
     if (!isMediaOrDoc) {
@@ -592,21 +569,22 @@ fun FileGridCard(file: FileItem, isSelected: Boolean, imageLoader: coil.ImageLoa
                         Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more_options), modifier = Modifier.size(20.dp), tint = Color.White)
                     }
                     if (showMenu) {
+                        val orionColors = ExpressiveTheme.colors
                         val density = LocalDensity.current
                         val yOffset = with(density) { (-40).dp.roundToPx() }
                         Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, yOffset), onDismissRequest = { showMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
                             Surface(
-                                shape = com.ripple.filemanager.ui.getDynamicCornerShape(12f, cornerRoundness),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                shadowElevation = 4.dp
+                                shape = RoundedCornerShape(18.dp),
+                                color = orionColors.container,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, orionColors.line.copy(alpha = orionColors.lineAlpha)),
+                                shadowElevation = 6.dp
                             ) {
-                                Row(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { showMenu = false; onPinClick() }, modifier = Modifier.size(36.dp)) { Icon(if (file.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin, contentDescription = stringResource(R.string.pin_file), tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
-                                    IconButton(onClick = { showMenu = false; if (file.isLocked) onUnlockClick() else onLockClick() }, modifier = Modifier.size(36.dp)) { Icon(if (file.isLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, contentDescription = if (file.isLocked) stringResource(R.string.unlock_file) else stringResource(R.string.lock_file), tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
-                                    IconButton(onClick = { showMenu = false; onInfoClick() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.file_info), tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
+                                Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { showMenu = false; onPinClick() }, modifier = Modifier.size(36.dp)) { Icon(if (file.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin, contentDescription = stringResource(R.string.pin_file), tint = if (file.isPinned) orionColors.accent else orionColors.text) }
+                                    IconButton(onClick = { showMenu = false; if (file.isLocked) onUnlockClick() else onLockClick() }, modifier = Modifier.size(36.dp)) { Icon(if (file.isLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, contentDescription = if (file.isLocked) stringResource(R.string.unlock_file) else stringResource(R.string.lock_file), tint = orionColors.text) }
+                                    IconButton(onClick = { showMenu = false; onInfoClick() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.file_info), tint = orionColors.text) }
                                     if (file.name.endsWith(".zip", ignoreCase = true)) {
-                                        IconButton(onClick = { showMenu = false; onExtractClick() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.FolderZip, contentDescription = stringResource(R.string.extract_archive), tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
+                                        IconButton(onClick = { showMenu = false; onExtractClick() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.FolderZip, contentDescription = stringResource(R.string.extract_archive), tint = orionColors.text) }
                                     }
                                 }
                             }
@@ -619,16 +597,16 @@ fun FileGridCard(file: FileItem, isSelected: Boolean, imageLoader: coil.ImageLoa
                 Icon(
                     Icons.Filled.Star,
                     contentDescription = stringResource(R.string.pinned_badge),
-                    tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber,
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 2.dp).size(28.dp)
+                    tint = ExpressiveTheme.colors.accent,
+                    modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 2.dp).size(26.dp)
                 )
             }
             if (file.isLocked) {
                 Icon(
                     Icons.Outlined.Lock,
                     contentDescription = stringResource(R.string.locked_badge),
-                    tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).size(24.dp)
+                    tint = ExpressiveTheme.colors.accent,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).size(22.dp)
                 )
             }
         }
@@ -662,7 +640,7 @@ fun FileListCard(file: FileItem, isSelected: Boolean, imageLoader: coil.ImageLoa
         }
     }
 
-    val isMediaOrDoc = file.type == "image" || file.type == "video" || file.type == "doc" || listOf(".txt", ".json", ".md", ".csv", ".xml", ".log", ".kt", ".java", ".py", ".html").any { file.name.endsWith(it, ignoreCase = true) }
+    val isMediaOrDoc = file.type == "image" || file.type == "video" || file.type == "doc" || textPreviewExtensions.any { file.name.endsWith(it, ignoreCase = true) }
 
     // SKYLINE LEDGER RESKIN: Use hard-edged rows for folders (and other non-media)
     if (!isMediaOrDoc) {
@@ -770,6 +748,7 @@ fun FileListCard(file: FileItem, isSelected: Boolean, imageLoader: coil.ImageLoa
                             Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more_options), modifier = Modifier.size(17.dp))
                         }
                         if (showMenu) {
+                            val orionColors = ExpressiveTheme.colors
                             val density = LocalDensity.current
                             val yOffset = with(density) { (-52).dp.roundToPx() }
                             Popup(
@@ -779,27 +758,27 @@ fun FileListCard(file: FileItem, isSelected: Boolean, imageLoader: coil.ImageLoa
                                 properties = PopupProperties(focusable = true)
                             ) {
                                 Surface(
-                                    shape = com.ripple.filemanager.ui.getDynamicCornerShape(12f, cornerRoundness),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                    shadowElevation = 4.dp
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = orionColors.container,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, orionColors.line.copy(alpha = orionColors.lineAlpha)),
+                                    shadowElevation = 6.dp
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         IconButton(onClick = { showMenu = false; onPinClick() }, modifier = Modifier.size(36.dp)) {
-                                            Icon(if (file.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin, contentDescription = stringResource(R.string.pin_file), tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+                                            Icon(if (file.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin, contentDescription = stringResource(R.string.pin_file), tint = if (file.isPinned) orionColors.accent else orionColors.text)
                                         }
                                         IconButton(onClick = { showMenu = false; if (file.isLocked) onUnlockClick() else onLockClick() }, modifier = Modifier.size(36.dp)) {
-                                            Icon(if (file.isLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, contentDescription = if (file.isLocked) stringResource(R.string.unlock_file) else stringResource(R.string.lock_file), tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+                                            Icon(if (file.isLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, contentDescription = if (file.isLocked) stringResource(R.string.unlock_file) else stringResource(R.string.lock_file), tint = orionColors.text)
                                         }
                                         IconButton(onClick = { showMenu = false; onInfoClick() }, modifier = Modifier.size(36.dp)) {
-                                            Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.file_info), tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber)
+                                            Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.file_info), tint = orionColors.text)
                                         }
                                         if (file.name.endsWith(".zip", ignoreCase = true)) {
-                                            IconButton(onClick = { showMenu = false; onExtractClick() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.FolderZip, contentDescription = stringResource(R.string.extract_archive), tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
+                                            IconButton(onClick = { showMenu = false; onExtractClick() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.FolderZip, contentDescription = stringResource(R.string.extract_archive), tint = orionColors.text) }
                                         }
                                     }
                                 }
@@ -812,16 +791,16 @@ fun FileListCard(file: FileItem, isSelected: Boolean, imageLoader: coil.ImageLoa
                 Icon(
                     Icons.Default.PushPin,
                     contentDescription = stringResource(R.string.pinned_badge),
-                    tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber,
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(24.dp)
+                    tint = ExpressiveTheme.colors.accent,
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(22.dp)
                 )
             }
             if (file.isLocked) {
                 Icon(
                     Icons.Outlined.Lock,
                     contentDescription = stringResource(R.string.locked_badge),
-                    tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(24.dp)
+                    tint = ExpressiveTheme.colors.accent,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(22.dp)
                 )
             }
         }
@@ -1000,15 +979,10 @@ fun Modifier.depthStackEffect(
     edgeZonePx: Float = with(androidx.compose.ui.platform.LocalDensity.current) { 60.dp.toPx() },
     maxScaleDrop: Float = 0.12f,
     maxAlphaDrop: Float = 0.5f,
-): Modifier = this.composed {
-    val durationScale = android.provider.Settings.Global.getFloat(
-        androidx.compose.ui.platform.LocalContext.current.contentResolver,
-        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-        1f
-    )
-    if (durationScale == 0f) return@composed this
+): Modifier {
+    if (com.ripple.filemanager.ui.expressive.LocalReducedMotion.current) return this
 
-    this.graphicsLayer {
+    return this.graphicsLayer {
         val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
         if (itemInfo != null) {
             val distFromTop = itemInfo.offset.toFloat()
@@ -1034,15 +1008,10 @@ fun Modifier.gridDepthStackEffect(
     edgeZonePx: Float = with(androidx.compose.ui.platform.LocalDensity.current) { 60.dp.toPx() },
     maxScaleDrop: Float = 0.12f,
     maxAlphaDrop: Float = 0.5f,
-): Modifier = this.composed {
-    val durationScale = android.provider.Settings.Global.getFloat(
-        androidx.compose.ui.platform.LocalContext.current.contentResolver,
-        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-        1f
-    )
-    if (durationScale == 0f) return@composed this
+): Modifier {
+    if (com.ripple.filemanager.ui.expressive.LocalReducedMotion.current) return this
 
-    this.graphicsLayer {
+    return this.graphicsLayer {
         val itemInfo = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
         if (itemInfo != null) {
             val distFromTop = itemInfo.offset.y.toFloat()

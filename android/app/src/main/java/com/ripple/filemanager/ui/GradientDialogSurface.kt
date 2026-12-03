@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -17,14 +16,14 @@ import com.ripple.filemanager.ui.expressive.ExpressiveTheme
 @Composable
 fun GradientDialogSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(28.dp),
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = ExpressiveTheme.colors
     Box(
         modifier = modifier
             .clip(shape)
-            .background(colors.card)
+            .background(colors.container)
             .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape),
         content = content
     )
@@ -40,11 +39,11 @@ fun GradientAlertDialog(
     title: @Composable (() -> Unit)? = null,
     text: @Composable (() -> Unit)? = null,
     icon: @Composable (() -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(28.dp),
     containerColor: Color = Color.Unspecified
 ) {
     val colors = ExpressiveTheme.colors
-    val effectiveBg = if (containerColor != Color.Unspecified) containerColor else colors.card
+    val effectiveBg = if (containerColor != Color.Unspecified) containerColor else colors.container
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismissRequest,
         properties = properties,

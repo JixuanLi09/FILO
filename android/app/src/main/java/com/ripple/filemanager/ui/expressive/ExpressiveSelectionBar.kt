@@ -1,62 +1,56 @@
 package com.ripple.filemanager.ui.expressive
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Deselect
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ripple.filemanager.FileItem
 import com.ripple.filemanager.R
 import com.ripple.filemanager.ui.theme.LocalAppFont
 
+private enum class SelectionBarMode {
+    ACTIONS,
+    RENAME,
+    CONFIRM_DELETE
+}
+
 /**
- * Expressive selection action sheet matching the login / delete sheet design system:
- * - Collapsible style sheet, starts collapsed for maximum visibility of selected files
- * - 34dp rounded top corners
- * - Container background color
- * - 40x4dp centered grab handle
- * - CookieIcon header with Outfit typography
- * - Clean action cards with icons and text labels
- * - Secondary pill Cancel/Done button
+ * Single-window Orion-styled expressive selection action bar.
+ * All selection actions (Share, Rename / Batch Rename, Copy, Cut, Vault, Delete)
+ * happen inline inside this same container—never opening a second popup
+ * sheet or dialog window.
  */
 @Composable
 fun ExpressiveSelectionBar(
@@ -70,274 +64,572 @@ fun ExpressiveSelectionBar(
     onCut: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    selectedItems: List<FileItem> = emptyList(),
+    onRenameSingle: ((path: String, newName: String) -> Unit)? = null,
+    onBatchRenameSubmit: ((baseName: String, extension: String, padding: Int, startNumber: Int, isPrefix: Boolean, style: String) -> Unit)? = null,
+    isRecycleBinEnabled: Boolean = true,
+    isDriveLocation: Boolean = false,
+    onMoveToVault: (() -> Unit)? = null,
     onInstallApks: (() -> Unit)? = null,
     isSingleApk: Boolean = false,
-    onPaste: (() -> Unit)? = null,
-    onToggleHide: (() -> Unit)? = null,
-    isAllHidden: Boolean = false
+    onPaste: (() -> Unit)? = null
 ) {
     val colors = ExpressiveTheme.colors
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
 
-    var isExpanded by remember { mutableStateOf(false) }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "selection_chevron_rot"
-    )
+    var barMode by remember { mutableStateOf(SelectionBarMode.ACTIONS) }
+    var lastCount by remember { mutableIntStateOf(selectedCount) }
+
+    if (selectedCount > 0) {
+        lastCount = selectedCount
+    }
+
+    val displayCount = if (selectedCount > 0) selectedCount else lastCount
+
+    LaunchedEffect(selectedCount) {
+        if (selectedCount <= 0) {
+            barMode = SelectionBarMode.ACTIONS
+        }
+    }
+
+    BackHandler(enabled = selectedCount > 0) {
+        if (barMode != SelectionBarMode.ACTIONS) {
+            barMode = SelectionBarMode.ACTIONS
+        } else {
+            onClearSelection()
+        }
+    }
+
+    val shape = RoundedCornerShape(28.dp)
+    val isCompactActions = barMode == SelectionBarMode.ACTIONS
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .shadow(
                 elevation = 16.dp,
-                shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
+                shape = shape,
                 ambientColor = Color.Transparent,
-                spotColor = colors.shadow.copy(alpha = 0.25f)
+                spotColor = colors.shadow.copy(alpha = 0.34f)
             )
-            .clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
+            .clip(shape)
             .background(colors.container)
-            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
-            .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing))
-            .navigationBarsPadding()
-            .padding(top = 10.dp, bottom = if (isExpanded) 16.dp else 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 1.2f), shape)
+            .animateContentSize(animationSpec = tween(190, easing = FastOutSlowInEasing))
+            .padding(
+                horizontal = if (isCompactActions) 10.dp else 14.dp,
+                vertical = if (isCompactActions) 8.dp else 12.dp
+            )
     ) {
-        // Centered grab handle (toggles expansion on tap)
-        Box(
-            modifier = Modifier
-                .padding(bottom = 8.dp)
-                .width(40.dp)
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(colors.muted.copy(alpha = 0.4f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    haptics.tap()
-                    isExpanded = !isExpanded
-                }
-        )
-
-        // Header Row: CookieIcon + title/subtitle + chevron toggle + close button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val pastel = ExpressiveTokens.categoryPastel("docs")
-            CookieIcon(
-                icon = Icons.Outlined.Checklist,
-                bgColor = pastel,
-                iconTint = ExpressiveTokens.OnPastel,
-                size = 46.dp,
-                lobes = 8
-            )
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        haptics.tap()
-                        isExpanded = !isExpanded
-                    }
-            ) {
-                Text(
-                    text = if (selectedCount == 1) "1 item selected" else "$selectedCount items selected",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = LocalAppFont.current,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (isExpanded) "Choose an action below" else "Tap to view actions",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal,
-                    fontFamily = LocalAppFont.current,
-                    color = colors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Chevron toggle button (pointing up when collapsed, rotating to down when expanded)
-            CookieIconButton(
-                onClick = {
-                    haptics.tap()
-                    isExpanded = !isExpanded
-                },
-                icon = Icons.Default.KeyboardArrowUp,
-                bgColor = colors.card,
-                iconTint = colors.text,
-                description = if (isExpanded) "Collapse actions" else "Expand actions",
-                size = 36.dp,
-                iconSize = 20.dp,
-                modifier = Modifier.rotate(chevronRotation),
-                lobes = 8
-            )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Direct close/clear selection button
-            CookieIconButton(
-                onClick = {
-                    haptics.tap()
-                    onClearSelection()
-                },
-                icon = Icons.Default.Close,
-                bgColor = colors.card,
-                iconTint = colors.text,
-                description = "Clear selection",
-                size = 36.dp,
-                iconSize = 18.dp,
-                lobes = 8
-            )
-        }
-
-        // Expandable actions section
-        AnimatedVisibility(
-            visible = isExpanded,
-            enter = expandVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeIn(animationSpec = tween(180)),
-            exit = shrinkVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeOut(animationSpec = tween(150))
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Actions: Horizontal scroll row of expressive cards with labels
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 1. Copy
-            SelectionActionCard(
-                icon = Icons.Outlined.ContentCopy,
-                label = stringResource(R.string.copy_action),
-                onClick = onCopy
-            )
-
-            // 2. Cut
-            SelectionActionCard(
-                icon = Icons.Outlined.ContentCut,
-                label = stringResource(R.string.cut_action),
-                onClick = onCut
-            )
-
-            // Optional Paste (when clipboard has active items)
-            if (onPaste != null) {
-                SelectionActionCard(
-                    icon = Icons.Outlined.ContentPaste,
-                    label = "Paste",
-                    onClick = onPaste
-                )
-            }
-
-            // 3. Delete (Destructive)
-            SelectionActionCard(
-                icon = Icons.Outlined.Delete,
-                label = stringResource(R.string.delete_label),
-                isDestructive = true,
-                onClick = onDelete
-            )
-
-            // 4. Rename / Batch Rename
-            SelectionActionCard(
-                icon = Icons.Outlined.Edit,
-                label = if (selectedCount == 1) "Rename" else stringResource(R.string.batch_rename),
-                onClick = onBatchRename
-            )
-
-            // Hide / Unhide
-            if (onToggleHide != null) {
-                SelectionActionCard(
-                    icon = if (isAllHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                    label = if (isAllHidden) "Unhide" else "Hide",
-                    onClick = onToggleHide
-                )
-            }
-
-            // 5. Share
-            SelectionActionCard(
-                icon = Icons.Outlined.Share,
-                label = stringResource(R.string.share),
-                onClick = onShare
-            )
-
-            // 6. Select All
-            SelectionActionCard(
-                icon = Icons.Outlined.SelectAll,
-                label = stringResource(R.string.select_all),
-                onClick = onSelectAll
-            )
-
-            // 7. Deselect / Select None
-            SelectionActionCard(
-                icon = Icons.Default.Deselect,
-                label = stringResource(R.string.select_none),
-                onClick = onSelectNone
-            )
-
-            // Optional: APK Install
-            if (onInstallApks != null) {
-                SelectionActionCard(
-                    icon = if (isSingleApk) Icons.Default.Android else Icons.Default.Apps,
-                    label = if (isSingleApk) "Install" else "Batch Install",
-                    isHighlight = true,
-                    onClick = onInstallApks
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Full-width pill cancel/done button
-        Button(
-            onClick = {
-                haptics.tap()
-                onClearSelection()
+        AnimatedContent(
+            targetState = barMode,
+            transitionSpec = {
+                fadeIn(tween(140)) togetherWith fadeOut(tween(110))
             },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .padding(horizontal = 20.dp),
-            shape = RoundedCornerShape(24.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.card,
-                contentColor = colors.text
-            )
-        ) {
-            Text(
-                text = "Done",
-                fontFamily = LocalAppFont.current,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium
-            )
+            label = "selection_bar_mode"
+        ) { mode ->
+            when (mode) {
+                SelectionBarMode.ACTIONS -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .orionSpringClick(CircleShape) {
+                                    haptics.tap()
+                                    onClearSelection()
+                                }
+                                .background(colors.card, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear selection",
+                                tint = colors.text,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .widthIn(min = 30.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent)
+                                .padding(horizontal = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = displayCount.toString(),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = LocalAppFont.current,
+                                color = colors.ink,
+                                maxLines = 1
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(4.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .orionSpringClick(CircleShape) {
+                                    haptics.tap()
+                                    onSelectAll()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SelectAll,
+                                contentDescription = stringResource(R.string.select_all),
+                                tint = colors.muted,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .width(1.dp)
+                                .height(22.dp)
+                                .background(colors.line.copy(alpha = colors.lineAlpha * 1.4f))
+                        )
+
+                        // Horizontally scrollable icons-only nav bar in exact requested order:
+                        // Share, Rename, Copy, Cut, Hide, Delete (+ optional Paste / Install)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SelectionIconOnlyButton(
+                                icon = Icons.Outlined.Share,
+                                contentDescription = stringResource(R.string.share),
+                                onClick = onShare
+                            )
+
+                            SelectionIconOnlyButton(
+                                icon = Icons.Outlined.Edit,
+                                contentDescription = if (displayCount == 1) "Rename" else stringResource(R.string.batch_rename),
+                                onClick = {
+                                    if (selectedItems.isNotEmpty() &&
+                                        ((selectedItems.size == 1 && onRenameSingle != null) ||
+                                         (selectedItems.size > 1 && onBatchRenameSubmit != null))
+                                    ) {
+                                        barMode = SelectionBarMode.RENAME
+                                    } else {
+                                        onBatchRename()
+                                    }
+                                }
+                            )
+
+                            SelectionIconOnlyButton(
+                                icon = Icons.Outlined.ContentCopy,
+                                contentDescription = stringResource(R.string.copy_action),
+                                onClick = onCopy
+                            )
+
+                            SelectionIconOnlyButton(
+                                icon = Icons.Outlined.ContentCut,
+                                contentDescription = stringResource(R.string.cut_action),
+                                onClick = onCut
+                            )
+
+                            if (onMoveToVault != null && !isDriveLocation) {
+                                SelectionIconOnlyButton(
+                                    icon = Icons.Outlined.EnhancedEncryption,
+                                    contentDescription = "Move to Vault",
+                                    onClick = onMoveToVault
+                                )
+                            }
+
+                            SelectionIconOnlyButton(
+                                icon = Icons.Outlined.Delete,
+                                contentDescription = stringResource(R.string.delete_label),
+                                isDestructive = true,
+                                onClick = { barMode = SelectionBarMode.CONFIRM_DELETE }
+                            )
+
+                            if (onPaste != null) {
+                                SelectionIconOnlyButton(
+                                    icon = Icons.Outlined.ContentPaste,
+                                    contentDescription = "Paste",
+                                    onClick = onPaste
+                                )
+                            }
+
+                            if (onInstallApks != null) {
+                                SelectionIconOnlyButton(
+                                    icon = if (isSingleApk) Icons.Default.Android else Icons.Default.Apps,
+                                    contentDescription = if (isSingleApk) "Install" else "Batch Install",
+                                    isHighlight = true,
+                                    onClick = onInstallApks
+                                )
+                            }
+                        }
+                    }
+                }
+
+                SelectionBarMode.RENAME -> {
+                    if (selectedItems.size == 1 && onRenameSingle != null) {
+                        val target = selectedItems.first()
+                        var newName by remember(target.path) { mutableStateOf(target.name) }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Rename item",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = LocalAppFont.current,
+                                    color = colors.text
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .orionSpringClick(CircleShape) {
+                                            haptics.tap()
+                                            barMode = SelectionBarMode.ACTIONS
+                                        }
+                                        .background(colors.card, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.cancel),
+                                        tint = colors.text,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = newName,
+                                onValueChange = { newName = it },
+                                singleLine = true,
+                                label = { Text("New name", fontFamily = LocalAppFont.current) },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = colors.accent,
+                                    unfocusedBorderColor = colors.line.copy(alpha = 0.25f),
+                                    focusedTextColor = colors.text,
+                                    unfocusedTextColor = colors.text,
+                                    focusedLabelColor = colors.accent,
+                                    unfocusedLabelColor = colors.muted
+                                ),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        val trimmed = newName.trim()
+                                        if (trimmed.isNotEmpty() && trimmed != target.name) {
+                                            onRenameSingle(target.path, trimmed)
+                                            barMode = SelectionBarMode.ACTIONS
+                                        }
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.tap()
+                                        barMode = SelectionBarMode.ACTIONS
+                                    },
+                                    modifier = Modifier.weight(1f).height(44.dp),
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.cancel),
+                                        fontFamily = LocalAppFont.current,
+                                        color = colors.text
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.tap()
+                                        val trimmed = newName.trim()
+                                        if (trimmed.isNotEmpty()) {
+                                            onRenameSingle(target.path, trimmed)
+                                            barMode = SelectionBarMode.ACTIONS
+                                        }
+                                    },
+                                    enabled = newName.trim().isNotEmpty(),
+                                    modifier = Modifier.weight(1f).height(44.dp),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accent,
+                                        contentColor = colors.ink
+                                    )
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.save_action),
+                                        fontFamily = LocalAppFont.current,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    } else if (selectedItems.isNotEmpty() && onBatchRenameSubmit != null) {
+                        val first = selectedItems.sortedBy { it.name }.first()
+                        val initBase = first.name.substringBeforeLast(".")
+                        val initExt = if (first.name.contains(".")) first.name.substringAfterLast(".") else ""
+
+                        var baseName by remember(selectedItems) { mutableStateOf(initBase) }
+                        var extension by remember(selectedItems) { mutableStateOf(initExt) }
+                        var numberingStyle by remember { mutableStateOf("0001") }
+                        var isPrefix by remember { mutableStateOf(false) }
+
+                        val previewText = remember(baseName, extension, numberingStyle, isPrefix) {
+                            val num = when (numberingStyle) {
+                                "None" -> ""
+                                "(1)" -> "(1)"
+                                else -> "1"
+                            }
+                            buildString {
+                                if (num.isNotEmpty() && isPrefix) {
+                                    append(num)
+                                    append(if (numberingStyle == "0001") "_" else " ")
+                                }
+                                append(baseName)
+                                if (num.isNotEmpty() && !isPrefix) {
+                                    append(if (numberingStyle == "0001") "_" else " ")
+                                    append(num)
+                                }
+                                if (extension.isNotBlank()) {
+                                    append(".").append(extension.removePrefix("."))
+                                }
+                            }.trim()
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "Rename ${selectedItems.size} items",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = LocalAppFont.current,
+                                        color = colors.text
+                                    )
+                                    if (previewText.isNotEmpty()) {
+                                        Text(
+                                            text = "Preview: $previewText",
+                                            fontSize = 11.5.sp,
+                                            fontFamily = LocalAppFont.current,
+                                            color = colors.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .orionSpringClick(CircleShape) {
+                                            haptics.tap()
+                                            barMode = SelectionBarMode.ACTIONS
+                                        }
+                                        .background(colors.card, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.cancel),
+                                        tint = colors.text,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = baseName,
+                                    onValueChange = { baseName = it },
+                                    singleLine = true,
+                                    label = { Text("Base name", fontFamily = LocalAppFont.current) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1.7f)
+                                )
+                                OutlinedTextField(
+                                    value = extension,
+                                    onValueChange = { extension = it },
+                                    singleLine = true,
+                                    label = { Text("Ext", fontFamily = LocalAppFont.current) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("0001" to "1, 2, 3", "(1)" to "(1), (2)", "None" to "No #").forEach { (style, label) ->
+                                    OrionChoicePill(
+                                        selected = numberingStyle == style,
+                                        label = label,
+                                        onClick = {
+                                            haptics.tap()
+                                            numberingStyle = style
+                                        }
+                                    )
+                                }
+                                OrionChoicePill(
+                                    selected = isPrefix,
+                                    label = if (isPrefix) "Prefix" else "Suffix",
+                                    onClick = {
+                                        haptics.tap()
+                                        isPrefix = !isPrefix
+                                    }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.tap()
+                                        barMode = SelectionBarMode.ACTIONS
+                                    },
+                                    modifier = Modifier.weight(1f).height(44.dp),
+                                    shape = CircleShape
+                                ) {
+                                    Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.text)
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.tap()
+                                        onBatchRenameSubmit(baseName.trim(), extension.trim(), 0, 1, isPrefix, numberingStyle)
+                                        barMode = SelectionBarMode.ACTIONS
+                                    },
+                                    enabled = baseName.isNotBlank(),
+                                    modifier = Modifier.weight(1f).height(44.dp),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accent,
+                                        contentColor = colors.ink
+                                    )
+                                ) {
+                                    Text("Apply", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SelectionBarMode.CONFIRM_DELETE -> {
+                    val title = when {
+                        selectedItems.size == 1 -> "Delete \"${selectedItems.first().name}\"?"
+                        selectedCount == 1 -> "Delete selected item?"
+                        else -> "Delete $selectedCount items?"
+                    }
+                    val subtitle = when {
+                        isDriveLocation -> "Deleting is irreversible."
+                        isRecycleBinEnabled -> "Items will be moved to Trash."
+                        else -> "This action cannot be undone."
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = title,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = LocalAppFont.current,
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = subtitle,
+                                fontSize = 12.5.sp,
+                                fontFamily = LocalAppFont.current,
+                                color = colors.muted
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.tap()
+                                    barMode = SelectionBarMode.ACTIONS
+                                },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = CircleShape
+                            ) {
+                                Text(stringResource(R.string.cancel), fontFamily = LocalAppFont.current, color = colors.text)
+                            }
+                            val (delBg, delFg) = orionTonal(ExpressiveTokens.OrionRose)
+                            Button(
+                                onClick = {
+                                    haptics.delete()
+                                    barMode = SelectionBarMode.ACTIONS
+                                    onDelete()
+                                },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = delBg,
+                                    contentColor = delFg
+                                )
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.delete_action),
+                                    fontFamily = LocalAppFont.current,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
-}
-}
 
 @Composable
-private fun SelectionActionCard(
+private fun SelectionIconOnlyButton(
     icon: ImageVector,
-    label: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
     isDestructive: Boolean = false,
     isHighlight: Boolean = false,
     onClick: () -> Unit
@@ -345,51 +637,33 @@ private fun SelectionActionCard(
     val colors = ExpressiveTheme.colors
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
 
+    val (delBg, delFg) = orionTonal(ExpressiveTokens.OrionRose)
     val containerBg = when {
-        isDestructive -> colors.accent.copy(alpha = 0.12f)
+        isDestructive -> delBg
         isHighlight -> colors.accent
         else -> colors.card
     }
     val contentColor = when {
-        isDestructive -> colors.accent
+        isDestructive -> delFg
         isHighlight -> colors.ink
         else -> colors.text
     }
-    val borderColor = when {
-        isDestructive -> colors.accent.copy(alpha = 0.35f)
-        isHighlight -> colors.accent
-        else -> colors.line
-    }
 
-    Column(
-        modifier = Modifier
-            .width(68.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(containerBg)
-            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
-            .clickable {
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .orionSpringClick(CircleShape) {
                 haptics.tap()
                 onClick()
             }
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .background(containerBg, CircleShape),
+        contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = label,
+            contentDescription = contentDescription,
             tint = contentColor,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = label,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-            fontFamily = LocalAppFont.current,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            modifier = Modifier.size(19.dp)
         )
     }
 }

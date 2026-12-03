@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ripple.filemanager.ui.expressive.LocalReducedMotion
 
 @Composable
 fun ExpressiveCircularLoader(
@@ -24,14 +25,32 @@ fun ExpressiveCircularLoader(
     color: Color = MaterialTheme.colorScheme.primary,
     animationSpeed: Float = 1f
 ) {
+    val reduced = LocalReducedMotion.current
+    if (reduced) {
+        Canvas(modifier = modifier.size(size)) {
+            val strokePx = strokeWidth.toPx()
+            val inset = strokePx / 2f
+            drawArc(
+                color = color,
+                startAngle = 270f,
+                sweepAngle = 240f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(this.size.width - strokePx, this.size.height - strokePx),
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+        }
+        return
+    }
+
     val infiniteTransition = rememberInfiniteTransition(label = "ExpressiveLoaderTransition")
-    
-    val currentPhase by infiniteTransition.animateFloat(
+
+    val currentPhaseState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 2f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = (2000 / animationSpeed).toInt(),
+                durationMillis = (2000 / animationSpeed).toInt().coerceAtLeast(300),
                 easing = LinearEasing
             ),
             repeatMode = RepeatMode.Restart
@@ -39,25 +58,25 @@ fun ExpressiveCircularLoader(
         label = "phase"
     )
 
-    val baseRotation by infiniteTransition.animateFloat(
+    val baseRotationState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = (2500 / animationSpeed).toInt(),
+                durationMillis = (2500 / animationSpeed).toInt().coerceAtLeast(300),
                 easing = LinearEasing
             ),
             repeatMode = RepeatMode.Restart
         ),
         label = "baseRotation"
     )
-    
-    val scale by infiniteTransition.animateFloat(
+
+    val scaleState = infiniteTransition.animateFloat(
         initialValue = 0.96f,
         targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = (1250 / animationSpeed).toInt(),
+                durationMillis = (1250 / animationSpeed).toInt().coerceAtLeast(300),
                 easing = FastOutSlowInEasing
             ),
             repeatMode = RepeatMode.Reverse
@@ -69,23 +88,25 @@ fun ExpressiveCircularLoader(
         modifier = modifier
             .size(size)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                rotationZ = baseRotation
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+                rotationZ = baseRotationState.value
             }
     ) {
+        val currentPhase = currentPhaseState.value
         val isGrowing = currentPhase < 1f
         val fraction = if (isGrowing) currentPhase else currentPhase - 1f
         val easedFraction = FastOutSlowInEasing.transform(fraction)
-        
+
         val sweep = if (isGrowing) {
             15f + 270f * easedFraction
         } else {
             285f - 270f * easedFraction
         }
-        
+
         val phaseOffset = currentPhase * 180f
-        
+
         val start = if (isGrowing) {
             phaseOffset
         } else {
@@ -101,7 +122,7 @@ fun ExpressiveCircularLoader(
             useCenter = false,
             topLeft = Offset(inset, inset),
             size = Size(
-                this.size.width - strokePx, 
+                this.size.width - strokePx,
                 this.size.height - strokePx
             ),
             style = Stroke(

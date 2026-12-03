@@ -2,10 +2,9 @@ package com.ripple.filemanager.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,9 +26,7 @@ import com.ripple.filemanager.ConnectionStatus
 import com.ripple.filemanager.FtpState
 import com.ripple.filemanager.R
 import com.ripple.filemanager.data.ftp.FtpConnection
-import com.ripple.filemanager.ui.expressive.CookieIcon
-import com.ripple.filemanager.ui.expressive.ExpressiveTheme
-import com.ripple.filemanager.ui.expressive.ExpressiveTokens
+import com.ripple.filemanager.ui.expressive.*
 import com.ripple.filemanager.ui.theme.LocalAppFont
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,7 +62,7 @@ fun FtpConnectionsDialog(
             sheetState = sheetState,
             dragHandle = null,
             containerColor = colors.container,
-            shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -75,68 +72,41 @@ fun FtpConnectionsDialog(
                     .padding(bottom = 24.dp),
                 horizontalAlignment = Alignment.Start
             ) {
-                // Grab handle centered at top
                 Box(
                     modifier = Modifier
-                        .padding(top = 12.dp, bottom = 16.dp)
-                        .width(40.dp)
+                        .padding(top = 12.dp, bottom = 8.dp)
+                        .width(36.dp)
                         .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(colors.muted.copy(alpha = 0.4f))
+                        .clip(CircleShape)
+                        .background(colors.muted.copy(alpha = 0.35f))
                         .align(Alignment.CenterHorizontally)
                 )
 
-                // Header Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val pastel = ExpressiveTokens.categoryPastel("audio")
-                    CookieIcon(
-                        icon = Icons.Outlined.FolderShared,
-                        bgColor = pastel,
-                        size = 46.dp,
-                        lobes = 8
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.ftp_connections_title),
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = LocalAppFont.current,
-                            color = colors.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${state.savedConnections.size} saved connections",
-                            fontSize = 13.sp,
-                            fontFamily = LocalAppFont.current,
-                            color = colors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                OrionSheetTitle(
+                    title = stringResource(R.string.ftp_connections_title),
+                    subtitle = "${state.savedConnections.size} saved connections",
+                    icon = Icons.Outlined.FolderShared,
+                    accent = ExpressiveColors.OrionTeal
+                )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Saved Connections List
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .heightIn(max = 380.dp)
                         .padding(horizontal = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    items(state.savedConnections) { conn ->
+                    itemsIndexed(
+                        items = state.savedConnections,
+                        key = { _, conn -> conn.id }
+                    ) { index, conn ->
                         FtpConnectionItem(
                             connection = conn,
+                            index = index,
+                            totalCount = state.savedConnections.size,
                             isActive = conn.id == state.activeConnectionId,
                             status = state.connectionStatus,
                             onClick = {
@@ -151,7 +121,6 @@ fun FtpConnectionsDialog(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Bottom Action Buttons
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -167,7 +136,7 @@ fun FtpConnectionsDialog(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.card,
                             contentColor = colors.text
@@ -189,7 +158,7 @@ fun FtpConnectionsDialog(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accent,
                             contentColor = colors.ink
@@ -217,32 +186,33 @@ fun FtpConnectionItem(
     status: ConnectionStatus,
     onClick: () -> Unit,
     onDelete: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    index: Int = 0,
+    totalCount: Int = 1
 ) {
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
     val colors = ExpressiveTheme.colors
     var showMenu by remember { mutableStateOf(false) }
+    val shape = orionSegmentedShape(index, totalCount, outerRadius = 20.dp, innerRadius = 6.dp)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .orionSpringClick(shape, onClick = onClick)
             .background(colors.card)
-            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape)
             .padding(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Outlined.FolderShared,
-                contentDescription = null,
-                tint = if (isActive) colors.accent else colors.muted,
-                modifier = Modifier.size(24.dp)
+            OrionTonalIcon(
+                icon = Icons.Outlined.FolderShared,
+                accent = if (isActive) colors.accent else ExpressiveColors.OrionTeal,
+                size = 40.dp
             )
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = connection.displayName,
@@ -270,8 +240,8 @@ fun FtpConnectionItem(
                         .clip(CircleShape)
                         .background(
                             when (status) {
-                                ConnectionStatus.Connected -> colors.accent
-                                ConnectionStatus.Error -> MaterialTheme.colorScheme.error
+                                ConnectionStatus.Connected -> ExpressiveColors.OrionGreen
+                                ConnectionStatus.Error -> ExpressiveColors.OrionRose
                                 else -> colors.muted
                             }
                         )
@@ -289,11 +259,13 @@ fun FtpConnectionItem(
                 }
                 DropdownMenu(
                     expanded = showMenu,
-                    onDismissRequest = { showMenu = false }
+                    onDismissRequest = { showMenu = false },
+                    containerColor = colors.container,
+                    shape = RoundedCornerShape(18.dp)
                 ) {
                     if (isActive) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.stop_connection), fontFamily = LocalAppFont.current) },
+                            text = { Text(stringResource(R.string.stop_connection), fontFamily = LocalAppFont.current, color = colors.text) },
                             onClick = {
                                 showMenu = false
                                 onStop()
@@ -301,7 +273,7 @@ fun FtpConnectionItem(
                         )
                     } else {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.connect_action), fontFamily = LocalAppFont.current) },
+                            text = { Text(stringResource(R.string.connect_action), fontFamily = LocalAppFont.current, color = colors.text) },
                             onClick = {
                                 showMenu = false
                                 onClick()
@@ -309,7 +281,7 @@ fun FtpConnectionItem(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.delete_label), color = MaterialTheme.colorScheme.error, fontFamily = LocalAppFont.current) },
+                        text = { Text(stringResource(R.string.delete_label), color = ExpressiveColors.OrionRose, fontFamily = LocalAppFont.current) },
                         onClick = {
                             haptics.delete()
                             showMenu = false

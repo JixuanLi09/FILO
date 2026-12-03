@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- App Details -->
-    <string name="app_name">Ripple Files – File Manager</string>
-    <string name="launcher_name">Ripple Files\nFile Manager</string>
+    <string name="app_name">Filo</string>
+    <string name="launcher_name">Filo</string>
 
     <!-- BottomNavBar.kt -->
     <string name="cancel">Cancel</string>
@@ -147,7 +147,7 @@
     <string name="scanning_progress">SCANNING...</string>
     <string name="path_label">PATH</string>
     <string name="downloading_file">Downloading file...</string>
-    <string name="app_name_title">MFile Manager</string>
+    <string name="app_name_title">Filo</string>
     <string name="app_subtitle">Expressive file manager</string>
     <string name="create_action">Create</string>
     <string name="device_storage_label">Device storage</string>
@@ -285,7 +285,7 @@
     </plurals>
 
     <!-- Do Not Translate -->
-    <string name="app_name_brand" translatable="false">Ripple Files</string>
+    <string name="app_name_brand" translatable="false">Filo</string>
     <string name="app_tagline" translatable="false">Every file, in flow.</string>
     <string name="developer_name" translatable="false">GokuCruz</string>
     <string name="developer_email" translatable="false">gokulsb009@gmail.com</string>
@@ -299,8 +299,8 @@
 
     <!-- Translatable strings -->
     <string name="version_label">Version %1$s</string>
-    <string name="about_app_title">About Ripple Files</string>
-    <string name="app_description">Ripple Files is a modern, powerful, and beautifully designed file manager built for Android. </string>
+    <string name="about_app_title">About Filo</string>
+    <string name="app_description">Filo is a modern, powerful, and beautifully designed file manager built for Android. </string>
     <string name="developer_label">Developer</string>
     <string name="lead_developer_title">Lead Developer</string>
     <string name="made_with_love">Made with ❤️ in India</string>

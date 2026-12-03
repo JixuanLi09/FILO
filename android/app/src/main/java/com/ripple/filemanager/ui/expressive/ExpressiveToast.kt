@@ -1,18 +1,17 @@
 package com.ripple.filemanager.ui.expressive
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -23,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,11 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.ripple.filemanager.ui.theme.LocalAppFont
 
 /**
- * Shared Expressive Toast / Snackbar component.
- * - Theme-matched pill shape: dark pill in dark theme, light pill in light theme.
- * - Optional leading cookie-shaped glyph for info/warning/error/success states.
- * - Sentence-case typography in Outfit font (max 2 lines).
- * - Sized to content with max width constraint.
+ * Shared Orion-styled Expressive Toast / Snackbar pill.
  */
 @Composable
 fun ExpressiveToast(
@@ -46,66 +42,62 @@ fun ExpressiveToast(
     onDismiss: (() -> Unit)? = null
 ) {
     val colors = ExpressiveTheme.colors
-    val icon = remember(message) { getToastIcon(message) }
-
-    // Theme-matched colors: dark background in dark theme, light background in light theme
-    val containerColor = colors.container
-    val contentColor = colors.text
+    val toastMeta = remember(message) { getToastMeta(message) }
 
     Box(
         modifier = modifier
             .padding(horizontal = 20.dp)
-            .widthIn(min = 140.dp, max = 360.dp)
-            .shadow(10.dp, CircleShape, spotColor = colors.shadow)
+            .widthIn(min = 160.dp, max = 380.dp)
+            .shadow(12.dp, CircleShape, spotColor = colors.shadow)
             .clip(CircleShape)
-            .background(containerColor)
-            .border(1.dp, colors.line.copy(alpha = 0.2f), CircleShape)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .background(colors.card)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 1.4f), CircleShape)
+            .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Leading cookie icon
-            if (icon != null) {
-                CookieIcon(
-                    icon = icon,
-                    bgColor = colors.accent,
-                    iconTint = colors.ink,
-                    size = 28.dp,
-                    lobes = 8
+            val (badgeBg, badgeFg) = orionTonal(toastMeta.second)
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .background(badgeBg, OrionShapes.Cookie9Shape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = toastMeta.first,
+                    contentDescription = null,
+                    tint = badgeFg,
+                    modifier = Modifier.size(16.dp)
                 )
             }
 
-            // Message text in normal sentence case
             Text(
                 text = message,
                 fontFamily = LocalAppFont.current,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 lineHeight = 17.sp,
-                color = contentColor,
+                color = colors.text,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
 
-            // Optional action button
             if (actionLabel != null && onAction != null) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.accent.copy(alpha = 0.2f))
-                        .pressScale(0.95f)
-                        .clickable(onClick = onAction)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .orionSpringClick(CircleShape, onClick = onAction)
+                        .background(colors.accent, CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = actionLabel,
                         fontFamily = LocalAppFont.current,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accent
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.ink
                     )
                 }
             }
@@ -113,16 +105,12 @@ fun ExpressiveToast(
     }
 }
 
-/**
- * Expressive host that wraps SnackbarHost and delegates presentation to ExpressiveToast.
- * Automatically queues multiple messages sequentially without overlapping.
- */
 @Composable
 fun ExpressiveToastHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier
 ) {
-    val reduced = ExpressiveMotion.isReducedMotion()
+    val reduced = LocalReducedMotion.current
 
     SnackbarHost(
         hostState = hostState,
@@ -154,13 +142,16 @@ fun ExpressiveToastHost(
     }
 }
 
-private fun getToastIcon(message: String): ImageVector? {
+private fun getToastMeta(message: String): Pair<ImageVector, Color> {
     val lower = message.lowercase()
     return when {
-        lower.contains("success") || lower.contains("installed") || lower.contains("copied") || lower.contains("moved") || lower.contains("updated") -> Icons.Outlined.Check
-        lower.contains("error") || lower.contains("fail") || lower.contains("not detected") || lower.contains("denied") -> Icons.Outlined.ErrorOutline
-        lower.contains("warning") || lower.contains("warn") || lower.contains("wipe") -> Icons.Outlined.WarningAmber
-        lower.contains("shizuku") || lower.contains("silent") || lower.contains("require") || lower.contains("need") || lower.contains("please") || lower.contains("info") -> Icons.Outlined.Info
-        else -> Icons.Outlined.Info
+        lower.contains("success") || lower.contains("installed") || lower.contains("copied") || lower.contains("moved") || lower.contains("updated") || lower.contains("saved") || lower.contains("restored") ->
+            Icons.Outlined.Check to ExpressiveTokens.OrionGreen
+        lower.contains("error") || lower.contains("fail") || lower.contains("not detected") || lower.contains("denied") ->
+            Icons.Outlined.ErrorOutline to ExpressiveTokens.OrionRose
+        lower.contains("warning") || lower.contains("warn") || lower.contains("wipe") ->
+            Icons.Outlined.WarningAmber to ExpressiveTokens.OrionAmber
+        else ->
+            Icons.Outlined.Info to ExpressiveTokens.OrionBlue
     }
 }

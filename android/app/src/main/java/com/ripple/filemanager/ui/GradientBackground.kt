@@ -142,7 +142,8 @@ fun rememberAuroraColors(): AuroraColors {
     }
 }
 
-fun Modifier.appGradientBackground(): Modifier = composed {
+@Composable
+fun Modifier.appGradientBackground(): Modifier {
     val exprColors = com.ripple.filemanager.ui.expressive.LocalExpressiveColors.current
     val isAmoled = exprColors.isAmoled
     val fallback = if (isAmoled) Color(0xFF000000) else Color(0xFF1B1210)
@@ -152,69 +153,59 @@ fun Modifier.appGradientBackground(): Modifier = composed {
     val glowColor = if (isAmoled) baseGlow.copy(alpha = baseGlow.alpha * 0.50f) else baseGlow
     val radiusScale = if (isAmoled) 0.82f else 1.0f
     val lineStrokeColor = if (exprColors.line != Color.Unspecified) exprColors.line.copy(alpha = exprColors.lineAlpha) else textColor.copy(alpha = 0.14f)
-    this.drawWithCache {
-        onDrawBehind {
-            drawRect(color = bg)
+    return this.drawWithCache {
+        val trCenter = Offset(size.width * 0.90f, 0f)
+        val trRadius = size.height * 0.46f * radiusScale
+        val trBrush = Brush.radialGradient(
+            colors = listOf(glowColor, Color.Transparent),
+            center = trCenter,
+            radius = trRadius
+        )
 
-            // Layer 1: Radial gradient centered at top-right corner (~90% width, 0% height), radius ~46% of height
-            val trCenter = Offset(size.width * 0.90f, 0f)
-            val trRadius = size.height * 0.46f * radiusScale
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(glowColor, Color.Transparent),
-                    center = trCenter,
-                    radius = trRadius
-                ),
-                radius = trRadius,
-                center = trCenter
-            )
+        val tlCenter = Offset(size.width * 0.10f, 0f)
+        val tlRadius = size.height * 0.30f * radiusScale
+        val tlBrush = Brush.radialGradient(
+            colors = listOf(glowColor.copy(alpha = glowColor.alpha * 0.35f), Color.Transparent),
+            center = tlCenter,
+            radius = tlRadius
+        )
 
-            // Layer 2: Second faint radial gradient top-left (~10% width, 0% height), ~35% opacity, radius ~30% of height
-            val tlCenter = Offset(size.width * 0.10f, 0f)
-            val tlRadius = size.height * 0.30f * radiusScale
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(glowColor.copy(alpha = glowColor.alpha * 0.35f), Color.Transparent),
-                    center = tlCenter,
-                    radius = tlRadius
-                ),
-                radius = tlRadius,
-                center = tlCenter
-            )
-
-            // Layer 3: Concentric ring outlines, stroke colour = line colour at lineAlpha, stroke width ~1.4dp, drawn off-canvas bottom-right
-            val brCenter = Offset(size.width * 1.05f, size.height * 0.95f)
-            val maxRadius = size.width * 0.90f
-            val ringCount = 5
-            val strokeWidthPx = 1.4f.dp.toPx()
+        val brCenter = Offset(size.width * 1.05f, size.height * 0.95f)
+        val maxRadius = size.width * 0.90f
+        val ringCount = 5
+        val stroke = Stroke(width = 1.4f.dp.toPx())
+        val ringsPath = androidx.compose.ui.graphics.Path().apply {
             for (i in 1..ringCount) {
                 val r = maxRadius * (i.toFloat() / ringCount)
-                drawCircle(
-                    color = lineStrokeColor,
-                    radius = r,
-                    center = brCenter,
-                    style = Stroke(width = strokeWidthPx)
-                )
+                addOval(androidx.compose.ui.geometry.Rect(center = brCenter, radius = r))
             }
+        }
+
+        onDrawBehind {
+            drawRect(color = bg)
+            drawCircle(brush = trBrush, radius = trRadius, center = trCenter)
+            drawCircle(brush = tlBrush, radius = tlRadius, center = tlCenter)
+            drawPath(path = ringsPath, color = lineStrokeColor, style = stroke)
         }
     }
 }
 
+@Composable
 fun Modifier.auroraSurface(
-    shape: Shape, 
+    shape: Shape,
     isStorageCard: Boolean = false,
     customBorderColor: Color? = null,
     customBorderWidth: androidx.compose.ui.unit.Dp? = null
-): Modifier = composed {
+): Modifier {
     val colorScheme = androidx.compose.material3.MaterialTheme.colorScheme
     val fillAlpha = if (isStorageCard) 0.16f else 0.10f
     val borderAlpha = 0.22f
-    
-    this
+
+    return this
         .background(colorScheme.primary.copy(alpha = fillAlpha), shape)
         .border(
-            customBorderWidth ?: 1.dp, 
-            customBorderColor ?: colorScheme.primary.copy(alpha = borderAlpha), 
+            customBorderWidth ?: 1.dp,
+            customBorderColor ?: colorScheme.primary.copy(alpha = borderAlpha),
             shape
         )
 }

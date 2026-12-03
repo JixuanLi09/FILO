@@ -3,23 +3,17 @@ package com.ripple.filemanager.ui
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import com.ripple.filemanager.ui.expressive.ExpressiveMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,8 +21,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,12 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,8 +47,6 @@ import com.ripple.filemanager.*
 import com.ripple.filemanager.R
 import com.ripple.filemanager.ui.expressive.*
 import com.ripple.filemanager.ui.theme.LocalAppFont
-import kotlinx.collections.immutable.*
-import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,12 +56,12 @@ fun TrashScreen(
     onAction: (AppAction) -> Unit,
     onClose: () -> Unit
 ) {
-    val coroutineScope = rememberCoroutineScope()
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
     var showSettings by remember { mutableStateOf(false) }
     var fileToDeleteForever by remember { mutableStateOf<FileItem?>(null) }
     var showEmptyBinConfirm by remember { mutableStateOf(false) }
     val colors = ExpressiveTheme.colors
+    val reduced = LocalReducedMotion.current
 
     BackHandler(enabled = true) {
         onClose()
@@ -81,53 +76,41 @@ fun TrashScreen(
     val count = state.trashFiles.size
     val countText = pluralStringResource(R.plurals.items_count, count, count)
     val retentionSubtitle = if (state.isRecycleBinEnabled) {
-        "$countText · ${state.recycleBinRetentionValue} ${state.recycleBinRetentionUnit.lowercase()}"
+        "$countText · auto-clear ${state.recycleBinRetentionValue} ${state.recycleBinRetentionUnit.lowercase()}"
     } else {
-        "$countText (disabled)"
+        "$countText · recycle bin disabled"
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(colors.bg)
             .navigationBarsPadding()
     ) {
-        // PageHeader "Bin" + subtitle + right actions
-        PageHeader(
-            title = "Bin",
+        OrionTopBar(
+            title = "Recycle Bin",
             subtitle = retentionSubtitle,
             onBack = onClose,
             actions = {
-                // List / Grid toggle
-                CookieIconButton(
+                OrionFilterIconButton(
+                    icon = if (state.isListMode) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
+                    contentDescription = "Toggle view",
                     onClick = {
                         haptics.tap()
                         onAction(AppAction.ToggleViewMode)
-                    },
-                    icon = if (state.isListMode) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
-                    bgColor = colors.card,
-                    iconTint = colors.text,
-                    description = "Toggle view",
-                    size = 38.dp,
-                    lobes = 8
+                    }
                 )
-
-                // Settings gear
-                CookieIconButton(
+                OrionFilterIconButton(
+                    icon = Icons.Default.Settings,
+                    contentDescription = "Bin settings",
                     onClick = {
                         haptics.tap()
                         showSettings = true
-                    },
-                    icon = Icons.Default.Settings,
-                    bgColor = colors.card,
-                    iconTint = colors.text,
-                    description = "Bin settings",
-                    size = 38.dp,
-                    lobes = 8
+                    }
                 )
             }
         )
 
-        // Chips: Restore all, Empty bin
         if (state.trashFiles.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -135,69 +118,58 @@ fun TrashScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ExpressiveChip(
-                    label = "Restore all",
+                OrionChoicePill(
                     selected = false,
+                    label = "Restore all",
                     icon = Icons.Outlined.Restore,
                     onClick = {
+                        haptics.tap()
                         val allFiles = state.trashFiles.mapNotNull { it.encodedTrashName }
                         onAction(AppAction.RestoreTrashFiles(allFiles))
                     }
                 )
-                ExpressiveChip(
+                OrionChoicePill(
+                    selected = true,
                     label = "Empty bin",
-                    selected = false,
-                    icon = Icons.Outlined.Delete,
-                    onClick = { showEmptyBinConfirm = true }
+                    icon = Icons.Outlined.DeleteForever,
+                    onClick = {
+                        haptics.tap()
+                        showEmptyBinConfirm = true
+                    }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Content
         Box(
             modifier = Modifier
-                .weight(1f, fill = false)
+                .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         ) {
-            if (state.trashIsLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = colors.accent)
+            when {
+                state.trashIsLoading -> {
+                    OrionListSkeleton(rows = 6)
                 }
-            } else if (state.trashFiles.isEmpty()) {
-                SectionContainer(modifier = Modifier.fillMaxWidth().wrapContentHeight()) {
-                    InnerCard {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.bin_is_empty),
-                                fontSize = 15.sp,
-                                fontFamily = LocalAppFont.current,
-                                color = colors.muted,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
+                state.trashFiles.isEmpty() -> {
+                    OrionEmptyState(
+                        icon = Icons.Outlined.DeleteSweep,
+                        title = stringResource(R.string.bin_is_empty),
+                        body = if (state.isRecycleBinEnabled) {
+                            "Deleted items stay here for ${state.recycleBinRetentionValue} ${state.recycleBinRetentionUnit.lowercase()} before permanent removal."
+                        } else {
+                            "Recycle bin is currently disabled in bin settings."
+                        },
+                        accent = ExpressiveColors.OrionRose
+                    )
                 }
-            } else {
-                SectionContainer(modifier = Modifier.fillMaxWidth().wrapContentHeight()) {
-                    val reduced = ExpressiveMotion.isReducedMotion()
+                else -> {
                     AnimatedContent(
                         targetState = state.isListMode,
                         transitionSpec = {
                             if (reduced) {
-                                fadeIn(androidx.compose.animation.core.snap()) togetherWith fadeOut(androidx.compose.animation.core.snap())
+                                fadeIn(snap()) togetherWith fadeOut(snap())
                             } else {
                                 fadeIn(ExpressiveMotion.FastTween) togetherWith fadeOut(ExpressiveMotion.FadeTween)
                             }
@@ -206,17 +178,19 @@ fun TrashScreen(
                     ) { isListMode ->
                         if (isListMode) {
                             LazyColumn(
-                                modifier = Modifier.fillMaxWidth().wrapContentHeight(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                contentPadding = PaddingValues(bottom = 16.dp)
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                contentPadding = PaddingValues(bottom = 28.dp)
                             ) {
                                 itemsIndexed(
                                     items = state.trashFiles,
-                                    key = { index, file -> file.encodedTrashName?.let { "${it}_$index" } ?: "${file.id}_$index" }
-                                ) { _, file ->
+                                    key = { index, file -> file.encodedTrashName?.let { "${it}_$index" } ?: "${file.id}_$index" },
+                                    contentType = { _, _ -> "trash_row" }
+                                ) { index, file ->
                                     TrashListRow(
                                         file = file,
-                                        modifier = Modifier.animateItem(fadeInSpec = null),
+                                        index = index,
+                                        totalCount = state.trashFiles.size,
                                         onRestore = {
                                             file.encodedTrashName?.let {
                                                 onAction(AppAction.RestoreTrashFiles(listOf(it)))
@@ -229,22 +203,21 @@ fun TrashScreen(
                                 }
                             }
                         } else {
-                            // Grid Mode
                             val columns = state.gridColumns.coerceIn(2, 4)
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(columns),
-                                modifier = Modifier.fillMaxWidth().wrapContentHeight(),
+                                modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(bottom = 16.dp)
+                                contentPadding = PaddingValues(bottom = 28.dp)
                             ) {
                                 itemsIndexed(
                                     items = state.trashFiles,
-                                    key = { index, file -> file.encodedTrashName?.let { "${it}_$index" } ?: "${file.id}_$index" }
+                                    key = { index, file -> file.encodedTrashName?.let { "${it}_$index" } ?: "${file.id}_$index" },
+                                    contentType = { _, _ -> "trash_grid" }
                                 ) { _, file ->
                                     TrashGridCard(
                                         file = file,
-                                        modifier = Modifier.animateItem(fadeInSpec = null),
                                         onRestore = {
                                             file.encodedTrashName?.let {
                                                 onAction(AppAction.RestoreTrashFiles(listOf(it)))
@@ -261,14 +234,13 @@ fun TrashScreen(
                 }
             }
         }
-}
+    }
 
-    // Delete Forever Sheet
     if (fileToDeleteForever != null) {
         val file = fileToDeleteForever!!
         ExpressiveConfirmationSheet(
             title = "Delete permanently?",
-            subtitle = "\"${file.name}\" will be permanently deleted.",
+            subtitle = "\"${file.name}\" will be permanently removed from your device.",
             confirmLabel = "Delete",
             cancelLabel = "Cancel",
             onConfirm = {
@@ -279,17 +251,14 @@ fun TrashScreen(
                     onAction(AppAction.PermanentlyDeleteTrashFiles(listOf(encoded)))
                 }
             },
-            onDismissRequest = {
-                fileToDeleteForever = null
-            }
+            onDismissRequest = { fileToDeleteForever = null }
         )
     }
 
-    // Empty Bin Sheet
     if (showEmptyBinConfirm) {
         ExpressiveConfirmationSheet(
-            title = "Empty bin?",
-            subtitle = "All items in the bin will be permanently deleted.",
+            title = "Empty recycle bin?",
+            subtitle = "All $countText in the bin will be permanently deleted.",
             confirmLabel = "Empty bin",
             cancelLabel = "Cancel",
             onConfirm = {
@@ -298,41 +267,83 @@ fun TrashScreen(
                 val allFiles = state.trashFiles.mapNotNull { it.encodedTrashName }
                 onAction(AppAction.PermanentlyDeleteTrashFiles(allFiles))
             },
-            onDismissRequest = {
-                showEmptyBinConfirm = false
-            }
+            onDismissRequest = { showEmptyBinConfirm = false }
         )
     }
 
-    // Bin Settings Dialog
     if (showSettings) {
         var isEnabled by remember { mutableStateOf(state.isRecycleBinEnabled) }
         var retentionValue by remember { mutableStateOf(state.recycleBinRetentionValue.toString()) }
-        var retentionUnit by remember { mutableStateOf(state.recycleBinRetentionUnit) }
+        val retentionUnit = state.recycleBinRetentionUnit
 
         AlertDialog(
             onDismissRequest = { showSettings = false },
             containerColor = colors.container,
-            shape = RoundedCornerShape(26.dp),
-            title = { Text("Bin settings", color = colors.text) },
+            shape = RoundedCornerShape(28.dp),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OrionTonalIcon(
+                        icon = Icons.Outlined.DeleteSweep,
+                        accent = ExpressiveColors.OrionRose,
+                        size = 40.dp
+                    )
+                    Text(
+                        text = "Bin settings",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.text
+                    )
+                }
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.card)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Enable recycle bin", color = colors.text)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Enable recycle bin",
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.text
+                            )
+                            Text(
+                                text = "Keep deleted files temporarily",
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 12.sp,
+                                color = colors.muted
+                            )
+                        }
                         ExpressiveSwitch(checked = isEnabled, onCheckedChange = { isEnabled = it })
                     }
+
                     if (isEnabled) {
                         OutlinedTextField(
                             value = retentionValue,
                             onValueChange = { if (it.isEmpty() || it.all { c -> c.isDigit() }) retentionValue = it },
-                            label = { Text("Days to keep files") },
+                            label = { Text("Days to keep files", fontFamily = LocalAppFont.current) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.card,
+                                unfocusedContainerColor = colors.card,
+                                focusedBorderColor = colors.accent,
+                                unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
+                                focusedTextColor = colors.text,
+                                unfocusedTextColor = colors.text
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -345,14 +356,15 @@ fun TrashScreen(
                         val valueInt = retentionValue.toIntOrNull() ?: 7
                         onAction(AppAction.SetRecycleBinSettings(isEnabled, valueInt, retentionUnit))
                     },
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.ink)
                 ) {
-                    Text("Save")
+                    Text("Save", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSettings = false }) {
-                    Text("Cancel", color = colors.muted)
+                TextButton(onClick = { showSettings = false }, shape = CircleShape) {
+                    Text("Cancel", fontFamily = LocalAppFont.current, color = colors.muted)
                 }
             }
         )
@@ -362,41 +374,40 @@ fun TrashScreen(
 @Composable
 private fun TrashListRow(
     file: FileItem,
+    index: Int,
+    totalCount: Int,
     onRestore: () -> Unit,
     onDeleteForever: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = ExpressiveTheme.colors
-    val roundness = LocalCornerRoundness.current
-    val rowShape = RoundedCornerShape((26f * (roundness * 2).coerceIn(0f, 2f)).dp)
+    val rowShape = orionSegmentedShape(index, totalCount, outerRadius = 22.dp, innerRadius = 6.dp)
     var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(rowShape)
-            .background(colors.card)
-            .clickable { menuExpanded = true }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .orionSpringClick(rowShape) { menuExpanded = true }
+            .background(colors.container)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 0.7f), rowShape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CookieIcon(
+        OrionTonalIcon(
             icon = Icons.Outlined.Delete,
-            bgColor = colors.insetCard,
-            iconTint = colors.text,
-            size = 46.dp,
-            lobes = 8
+            accent = ExpressiveColors.OrionRose,
+            size = 44.dp
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = file.name,
                 fontFamily = LocalAppFont.current,
-                fontSize = 14.sp,
-                lineHeight = 18.sp,
+                fontSize = 14.5.sp,
+                lineHeight = 19.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.text,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             val dateStr = DateFormat.format("MMM d", file.lastModified)
@@ -419,17 +430,20 @@ private fun TrashListRow(
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                modifier = Modifier.background(colors.card)
+                containerColor = colors.container,
+                shape = RoundedCornerShape(18.dp)
             ) {
                 DropdownMenuItem(
-                    text = { Text("Restore", color = colors.text) },
+                    leadingIcon = { Icon(Icons.Outlined.Restore, contentDescription = null, tint = colors.text) },
+                    text = { Text("Restore", fontFamily = LocalAppFont.current, color = colors.text) },
                     onClick = {
                         menuExpanded = false
                         onRestore()
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Delete forever", color = Color(0xFFFF6B6B)) },
+                    leadingIcon = { Icon(Icons.Outlined.DeleteForever, contentDescription = null, tint = ExpressiveColors.OrionRose) },
+                    text = { Text("Delete forever", fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
                     onClick = {
                         menuExpanded = false
                         onDeleteForever()
@@ -449,24 +463,24 @@ private fun TrashGridCard(
 ) {
     val colors = ExpressiveTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(24.dp)
 
-    Card(
-        shape = RoundedCornerShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.card),
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { menuExpanded = true }
+            .orionSpringClick(cardShape) { menuExpanded = true }
+            .background(colors.container)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), cardShape)
+            .padding(10.dp)
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            // 4:3 thumbnail box
+        Column {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(4f / 3f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.insetCard)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.card)
             ) {
-                // Thumbnail
                 val isMedia = file.name.endsWith(".jpg", true) || file.name.endsWith(".png", true) || file.name.endsWith(".mp4", true)
                 if (isMedia && file.path.isNotEmpty()) {
                     AsyncImage(
@@ -477,25 +491,21 @@ private fun TrashGridCard(
                     )
                 } else {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CookieIcon(
+                        OrionTonalIcon(
                             icon = Icons.AutoMirrored.Outlined.InsertDriveFile,
-                            bgColor = colors.card,
-                            iconTint = colors.muted,
-                            size = 44.dp,
-                            lobes = 8
+                            accent = ExpressiveColors.OrionRose,
+                            size = 44.dp
                         )
                     }
                 }
 
-                // 30dp translucent 3-dot button
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
                         .size(30.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .clickable { menuExpanded = true },
+                        .orionSpringClick(CircleShape) { menuExpanded = true }
+                        .background(Color.Black.copy(alpha = 0.5f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -507,56 +517,59 @@ private fun TrashGridCard(
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
-                        modifier = Modifier.background(colors.card)
+                        containerColor = colors.container,
+                        shape = RoundedCornerShape(18.dp)
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Restore", color = colors.text) },
+                            text = { Text("Restore", fontFamily = LocalAppFont.current, color = colors.text) },
                             onClick = { onRestore(); menuExpanded = false }
                         )
                         DropdownMenuItem(
-                            text = { Text("Delete forever", color = colors.accent) },
+                            text = { Text("Delete forever", fontFamily = LocalAppFont.current, color = ExpressiveColors.OrionRose) },
                             onClick = { onDeleteForever(); menuExpanded = false }
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // 2-line name
             Text(
                 text = file.name,
-                fontSize = 13.sp,
+                fontFamily = LocalAppFont.current,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.text,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Size pill (sand) + deleted date
+            val (pillBg, pillFg) = orionTonal(ExpressiveColors.OrionAmber)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.sand)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .clip(CircleShape)
+                        .background(pillBg)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = file.size,
+                        fontFamily = LocalAppFont.current,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = colors.ink
+                        color = pillFg
                     )
                 }
 
                 Text(
                     text = DateFormat.format("MMM d", file.lastModified).toString(),
-                    fontSize = 10.sp,
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 11.sp,
                     color = colors.muted
                 )
             }

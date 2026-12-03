@@ -52,10 +52,10 @@ class DocumentThumbnailFetcher(
             renderer = PdfRenderer(pfd)
             if (renderer.pageCount > 0) {
                 page = renderer.openPage(0)
-                val width = 400
-                val height = (width.toFloat() / page.width * page.height).toInt().coerceAtMost(600)
-                
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val reqWidth = (options.size.width as? coil.size.Dimension.Pixels)?.px?.coerceIn(96, 240) ?: 180
+                val height = (reqWidth.toFloat() / page.width * page.height).toInt().coerceIn(96, 280)
+
+                val bitmap = Bitmap.createBitmap(reqWidth, height, Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 bitmap

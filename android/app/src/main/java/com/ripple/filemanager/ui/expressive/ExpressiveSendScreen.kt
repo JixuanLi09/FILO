@@ -2,13 +2,13 @@ package com.ripple.filemanager.ui.expressive
 
 import android.os.Build
 import android.provider.OpenableColumns
-import android.provider.Settings
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,14 +26,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ripple.filemanager.AppAction
@@ -53,13 +52,11 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Expressive Send Screen:
- * - Concentric-ring radar (Canvas, one slow pulse ring; respect reduce-motion)
- * - Real device alias in the centre
- * - Real discovered nearby devices (LocalSend v2 protocol) positioned on radar & listed below
- * - Receive toggle row with ExpressiveSwitch hooked to foreground service
- * - Staged files row & file picker launcher
- * - Real-time active transfer card with progress & speed
+ * Orion-styled Send & Receive Screen:
+ * - Concentric-ring radar respecting LocalReducedMotion
+ * - Orion tonal active transfer hero card
+ * - Segmented staged files / choose files & receive toggle cards
+ * - Discovered LocalSend v2 peers in segmented cards with CircleShape Send button
  */
 @Composable
 fun ExpressiveSendScreen(
@@ -70,12 +67,12 @@ fun ExpressiveSendScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = ExpressiveTheme.colors
+    val reduced = LocalReducedMotion.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val localAlias = state.nearbyDeviceName.ifEmpty { "${Build.MANUFACTURER} ${Build.MODEL}" }
 
-    // File Picker for staging files
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch(Dispatchers.IO) {
@@ -114,7 +111,7 @@ fun ExpressiveSendScreen(
                             sizeBytes = finalSize,
                             lastModified = targetFile.lastModified()
                         )
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         null
                     }
                 }
@@ -129,270 +126,326 @@ fun ExpressiveSendScreen(
     }
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        contentPadding = PaddingValues(bottom = 130.dp)
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(bottom = 132.dp)
     ) {
-        item {
+        item(key = "send_header") {
             ExpressiveScreenHeader(
                 title = stringResource(R.string.send_and_receive),
                 subtitle = stringResource(R.string.settings_nearby_share),
                 leftIcon = Icons.Default.Menu,
                 onLeftClick = onMenuClick,
                 leftDescription = "Open menu",
-                rightIcon = Icons.Outlined.Delete,
-                onRightClick = onTrashClick,
-                rightDescription = "Open trash",
-                showSearch = false
+                rightAction = {
+                    OrionSettingsAndTrashActions(
+                        onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
+                        onTrashClick = onTrashClick,
+                        trashBadgeCount = state.trashFiles.size
+                    )
+                },
+                showSearch = false,
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
 
-        // Active Transfer Progress Card (if any transfer is ongoing)
+        // Active Transfer Card
         if (state.activeNearbyTransfer != null) {
             val session = state.activeNearbyTransfer
-            item {
-                SectionContainer {
-                    InnerCard {
-                        Column(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    CookieIcon(
-                                        icon = if (session.isIncoming) Icons.Outlined.Download else Icons.Outlined.Upload,
-                                        bgColor = colors.accent,
-                                        iconTint = colors.ink,
-                                        size = 42.dp,
-                                        lobes = 8
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text(
-                                            text = if (session.isIncoming) "Receiving from ${session.peer.alias}" else "Sending to ${session.peer.alias}",
-                                            fontFamily = LocalAppFont.current,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colors.text,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = when (session.status) {
-                                                TransferStatus.INITIALIZING -> "Connecting..."
-                                                TransferStatus.WAITING_ACCEPT -> "Waiting for acceptance..."
-                                                TransferStatus.IN_PROGRESS -> "Transferring (${session.currentFileIndex + 1}/${session.files.size})"
-                                                TransferStatus.COMPLETED -> "Completed"
-                                                TransferStatus.FAILED -> session.errorMessage ?: "Failed"
-                                                TransferStatus.REJECTED -> "Declined"
-                                                TransferStatus.CANCELLED -> "Cancelled"
-                                            },
-                                            fontFamily = LocalAppFont.current,
-                                            fontSize = 12.sp,
-                                            color = when (session.status) {
-                                                TransferStatus.COMPLETED -> colors.accent
-                                                TransferStatus.FAILED, TransferStatus.REJECTED, TransferStatus.CANCELLED -> colors.muted
-                                                else -> colors.muted
-                                            }
-                                        )
-                                    }
-                                }
-
-                                if (session.status == TransferStatus.IN_PROGRESS || session.status == TransferStatus.WAITING_ACCEPT) {
-                                    TextButton(
-                                        onClick = { onAction(AppAction.NearbyShareAction.CancelTransfer) }
-                                    ) {
-                                        Text(stringResource(R.string.cancel), color = colors.muted, fontSize = 13.sp)
-                                    }
-                                } else {
-                                    TextButton(
-                                        onClick = { onAction(AppAction.NearbyShareAction.DismissTransfer) }
-                                    ) {
-                                        Text(stringResource(R.string.done_action), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-
-                            if (session.status == TransferStatus.IN_PROGRESS) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                val reduced = ExpressiveMotion.isReducedMotion()
-                                val animatedProgress by animateFloatAsState(
-                                    targetValue = session.progress,
-                                    animationSpec = if (reduced) snap() else ExpressiveMotion.FastTween,
-                                    label = "transfer_progress"
-                                )
-                                LinearProgressIndicator(
-                                    progress = { animatedProgress },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp)),
-                                    color = colors.accent,
-                                    trackColor = colors.insetCard
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    val transferred = Formatter.formatFileSize(context, session.bytesTransferred)
-                                    val total = Formatter.formatFileSize(context, session.totalBytes)
-                                    Text(
-                                        text = "$transferred / $total",
-                                        fontSize = 11.sp,
-                                        color = colors.muted
-                                    )
-                                    if (session.speedBytesPerSec > 0) {
-                                        Text(
-                                            text = "${Formatter.formatFileSize(context, session.speedBytesPerSec)}/s",
-                                            fontSize = 11.sp,
-                                            color = colors.muted
-                                        )
-                                    }
-                                }
-                            }
-                        }
+            item(key = "active_transfer") {
+                val (heroBg, heroFg) = orionTonal(
+                    when (session.status) {
+                        TransferStatus.COMPLETED -> ExpressiveTokens.OrionGreen
+                        TransferStatus.FAILED, TransferStatus.REJECTED, TransferStatus.CANCELLED -> ExpressiveTokens.OrionRose
+                        else -> ExpressiveTokens.OrionBlue
                     }
-                }
-            }
-        }
-
-        // Radar Box
-        item {
-            SectionContainer {
-                InnerCard(contentPadding = PaddingValues(0.dp)) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        RadarCanvas(
-                            localAlias = localAlias,
-                            peers = state.nearbyPeers,
-                            onPeerClick = { peer ->
-                                if (state.stagedNearbyFiles.isEmpty()) {
-                                    filePicker.launch("*/*")
-                                } else {
-                                    onAction(AppAction.NearbyShareAction.SendToPeer(peer))
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(290.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Staged Files Section
-        if (state.stagedNearbyFiles.isNotEmpty()) {
-            item {
-                SectionContainer {
-                    InnerCard {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.staged_files, state.stagedNearbyFiles.size),
-                                    fontFamily = LocalAppFont.current,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.text
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(onClick = { filePicker.launch("*/*") }) {
-                                        Text(stringResource(R.string.add_action), color = colors.accent, fontSize = 12.sp)
-                                    }
-                                    TextButton(onClick = { onAction(AppAction.NearbyShareAction.ClearStagedFiles) }) {
-                                        Text(stringResource(R.string.clear_action), color = colors.muted, fontSize = 12.sp)
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                items(state.stagedNearbyFiles) { fileItem ->
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(colors.insetCard)
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = fileItem.name,
-                                            fontFamily = LocalAppFont.current,
-                                            fontSize = 12.sp,
-                                            color = colors.text,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 140.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Remove",
-                                            tint = colors.muted,
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clickable {
-                                                    onAction(AppAction.NearbyShareAction.RemoveStagedFile(fileItem))
-                                                }
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Tap a nearby device on the radar to start sending",
-                                fontFamily = LocalAppFont.current,
-                                fontSize = 11.sp,
-                                color = colors.accent
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            item {
-                SectionContainer {
-                    InnerCard {
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(heroBg)
+                        .padding(18.dp)
+                ) {
+                    OrionSpinner(
+                        polygon = OrionShapes.Cookie12Sided,
+                        color = heroFg.copy(alpha = 0.08f),
+                        size = 104.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 20.dp, y = 24.dp)
+                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .background(heroFg.copy(alpha = 0.16f), OrionShapes.Cookie9Shape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (session.isIncoming) Icons.Outlined.Download else Icons.Outlined.Upload,
+                                        contentDescription = null,
+                                        tint = heroFg,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = if (session.isIncoming) "Receiving from ${session.peer.alias}" else "Sending to ${session.peer.alias}",
+                                        fontFamily = LocalAppFont.current,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = heroFg,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = when (session.status) {
+                                            TransferStatus.INITIALIZING -> "Connecting..."
+                                            TransferStatus.WAITING_ACCEPT -> "Waiting for acceptance..."
+                                            TransferStatus.IN_PROGRESS -> "Transferring (${session.currentFileIndex + 1}/${session.files.size})"
+                                            TransferStatus.COMPLETED -> "Completed"
+                                            TransferStatus.FAILED -> session.errorMessage ?: "Failed"
+                                            TransferStatus.REJECTED -> "Declined"
+                                            TransferStatus.CANCELLED -> "Cancelled"
+                                        },
+                                        fontFamily = LocalAppFont.current,
+                                        fontSize = 12.5.sp,
+                                        color = heroFg.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+
+                            val btnLabel = if (session.status == TransferStatus.IN_PROGRESS || session.status == TransferStatus.WAITING_ACCEPT) {
+                                stringResource(R.string.cancel)
+                            } else {
+                                stringResource(R.string.done_action)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(heroFg.copy(alpha = 0.16f))
+                                    .clickable {
+                                        if (session.status == TransferStatus.IN_PROGRESS || session.status == TransferStatus.WAITING_ACCEPT) {
+                                            onAction(AppAction.NearbyShareAction.CancelTransfer)
+                                        } else {
+                                            onAction(AppAction.NearbyShareAction.DismissTransfer)
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
                                 Text(
-                                    text = "Files to send",
+                                    text = btnLabel,
                                     fontFamily = LocalAppFont.current,
-                                    fontSize = 14.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = colors.text
-                                )
-                                Text(
-                                    text = "Select files to send to nearby devices",
-                                    fontFamily = LocalAppFont.current,
-                                    fontSize = 12.sp,
-                                    color = colors.muted
+                                    color = heroFg
                                 )
                             }
+                        }
+
+                        if (session.status == TransferStatus.IN_PROGRESS) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            val animatedProgress by animateFloatAsState(
+                                targetValue = session.progress,
+                                animationSpec = if (reduced) snap() else ExpressiveMotion.FastTween,
+                                label = "transfer_progress"
+                            )
+                            LinearProgressIndicator(
+                                progress = { animatedProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(CircleShape),
+                                color = heroFg,
+                                trackColor = heroFg.copy(alpha = 0.2f)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                val transferred = Formatter.formatFileSize(context, session.bytesTransferred)
+                                val total = Formatter.formatFileSize(context, session.totalBytes)
+                                Text(
+                                    text = "$transferred / $total",
+                                    fontFamily = LocalAppFont.current,
+                                    fontSize = 11.5.sp,
+                                    color = heroFg.copy(alpha = 0.85f)
+                                )
+                                if (session.speedBytesPerSec > 0) {
+                                    Text(
+                                        text = "${Formatter.formatFileSize(context, session.speedBytesPerSec)}/s",
+                                        fontFamily = LocalAppFont.current,
+                                        fontSize = 11.5.sp,
+                                        color = heroFg.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Radar Card
+        item(key = "radar_card") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(colors.container)
+                    .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(28.dp))
+            ) {
+                RadarCanvas(
+                    localAlias = localAlias,
+                    peers = state.nearbyPeers,
+                    onPeerClick = { peer ->
+                        if (state.stagedNearbyFiles.isEmpty()) {
+                            filePicker.launch("*/*")
+                        } else {
+                            onAction(AppAction.NearbyShareAction.SendToPeer(peer))
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(276.dp)
+                )
+            }
+        }
+
+        // Staged files or Choose files + Receive toggle (segmented card pair!)
+        item(key = "controls_deck") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                // Top segment: Staged files / Choose files
+                val topShape = orionSegmentedShape(0, 2)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(topShape)
+                        .background(colors.container)
+                        .border(0.5.dp, colors.line.copy(alpha = colors.lineAlpha * 0.7f), topShape)
+                        .padding(16.dp)
+                ) {
+                    if (state.stagedNearbyFiles.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.staged_files, state.stagedNearbyFiles.size),
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.text
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { filePicker.launch("*/*") }) {
+                                    Text(stringResource(R.string.add_action), color = colors.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                TextButton(onClick = { onAction(AppAction.NearbyShareAction.ClearStagedFiles) }) {
+                                    Text(stringResource(R.string.clear_action), color = colors.muted, fontSize = 12.5.sp)
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(state.stagedNearbyFiles, key = { it.path }) { fileItem ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.card)
+                                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape)
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = fileItem.name,
+                                        fontFamily = LocalAppFont.current,
+                                        fontSize = 12.sp,
+                                        color = colors.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 140.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Remove",
+                                        tint = colors.muted,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable { onAction(AppAction.NearbyShareAction.RemoveStagedFile(fileItem)) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Tap any nearby device to start sending",
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 12.sp,
+                            color = colors.accent
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                OrionTonalIcon(
+                                    icon = Icons.Outlined.UploadFile,
+                                    accent = ExpressiveTokens.OrionBlue,
+                                    size = 44.dp,
+                                    shape = OrionShapes.Cookie9Shape
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column {
+                                    Text(
+                                        text = "Files to send",
+                                        fontFamily = LocalAppFont.current,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.text
+                                    )
+                                    Text(
+                                        text = "Pick files for nearby sharing",
+                                        fontFamily = LocalAppFont.current,
+                                        fontSize = 12.5.sp,
+                                        color = colors.muted
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(10.dp))
 
                             Button(
                                 onClick = { filePicker.launch("*/*") },
@@ -401,169 +454,158 @@ fun ExpressiveSendScreen(
                                     containerColor = colors.accent,
                                     contentColor = colors.ink
                                 ),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
                             ) {
                                 Text(
-                                    text = "Choose Files",
+                                    text = "Choose",
                                     fontFamily = LocalAppFont.current,
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
                     }
                 }
+
+                // Bottom segment: Receive toggle
+                val bottomShape = orionSegmentedShape(1, 2)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(bottomShape)
+                        .background(colors.container)
+                        .border(0.5.dp, colors.line.copy(alpha = colors.lineAlpha * 0.7f), bottomShape)
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        OrionTonalIcon(
+                            icon = Icons.Outlined.PhoneAndroid,
+                            accent = ExpressiveTokens.OrionTeal,
+                            size = 44.dp,
+                            shape = OrionShapes.Cookie9Shape
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = "Receive files",
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.text
+                            )
+                            Text(
+                                text = if (state.isNearbyReceiving) "Visible to nearby devices" else "Hidden from radar",
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 12.5.sp,
+                                color = colors.muted
+                            )
+                        }
+                    }
+
+                    ExpressiveSwitch(
+                        checked = state.isNearbyReceiving,
+                        onCheckedChange = { onAction(AppAction.NearbyShareAction.ToggleReceive(it)) }
+                    )
+                }
             }
         }
 
-        // Receive Row with ExpressiveSwitch
-        item {
-            SectionContainer {
-                InnerCard {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+        // Nearby Devices Header
+        item(key = "peers_header") {
+            OrionSectionHeader(
+                title = stringResource(R.string.nearby_devices, state.nearbyPeers.size),
+                subtitle = if (state.nearbyPeers.isEmpty()) "LocalSend v2 protocol on Wi-Fi" else "Tap a device to send"
+            )
+        }
+
+        if (state.nearbyPeers.isEmpty()) {
+            item(key = "peers_empty") {
+                OrionInfoCard(
+                    icon = if (state.isNearbyReceiving) Icons.Outlined.WifiTethering else Icons.Outlined.WifiOff,
+                    title = if (state.isNearbyReceiving) "Searching for nearby devices..." else "Receiving is turned off",
+                    body = "Open LocalSend or Filo on another device connected to the same Wi-Fi network.",
+                    accent = if (state.isNearbyReceiving) ExpressiveTokens.OrionPurple else ExpressiveTokens.OrionAmber,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        } else {
+            val totalPeers = state.nearbyPeers.size
+            item(key = "peers_list") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    state.nearbyPeers.forEachIndexed { idx, peer ->
+                        val shape = orionSegmentedShape(idx, totalPeers)
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(colors.container)
+                                .border(0.5.dp, colors.line.copy(alpha = colors.lineAlpha * 0.7f), shape)
+                                .clickable {
+                                    if (state.stagedNearbyFiles.isEmpty()) {
+                                        filePicker.launch("*/*")
+                                    } else {
+                                        onAction(AppAction.NearbyShareAction.SendToPeer(peer))
+                                    }
+                                }
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CookieIcon(
-                                icon = Icons.Outlined.PhoneAndroid,
-                                bgColor = colors.insetCard,
-                                iconTint = colors.text,
-                                size = 46.dp,
-                                lobes = 8
+                            OrionTonalIcon(
+                                icon = getDeviceIcon(peer.deviceType),
+                                accent = ExpressiveTokens.OrionAmber,
+                                size = 44.dp,
+                                shape = OrionShapes.Cookie6Shape
                             )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column {
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Receive files",
+                                    text = peer.alias,
                                     fontFamily = LocalAppFont.current,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.text
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (state.isNearbyReceiving) "Visible to nearby devices" else "Not visible",
+                                    text = "${peer.deviceModel ?: peer.deviceType} · ${peer.ip}",
                                     fontFamily = LocalAppFont.current,
                                     fontSize = 12.sp,
                                     color = colors.muted
                                 )
                             }
-                        }
 
-                        ExpressiveSwitch(
-                            checked = state.isNearbyReceiving,
-                            onCheckedChange = { onAction(AppAction.NearbyShareAction.ToggleReceive(it)) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Nearby Devices Section
-        item {
-            SectionTitle(title = stringResource(R.string.nearby_devices, state.nearbyPeers.size))
-        }
-
-        item {
-            SectionContainer {
-                if (state.nearbyPeers.isEmpty()) {
-                    InnerCard {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 14.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = if (state.isNearbyReceiving) "Searching for nearby devices..." else "Receiving is disabled",
-                                    fontFamily = LocalAppFont.current,
-                                    fontSize = 13.sp,
-                                    color = colors.muted,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Make sure LocalSend or Ripple Files is open on the same Wi-Fi",
-                                    fontFamily = LocalAppFont.current,
-                                    fontSize = 11.sp,
-                                    color = colors.muted.copy(alpha = 0.7f),
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.nearbyPeers.forEach { peer ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(26.dp))
-                                    .background(colors.card)
-                                    .clickable {
-                                        if (state.stagedNearbyFiles.isEmpty()) {
-                                            filePicker.launch("*/*")
-                                        } else {
-                                            onAction(AppAction.NearbyShareAction.SendToPeer(peer))
-                                        }
+                            Button(
+                                onClick = {
+                                    if (state.stagedNearbyFiles.isEmpty()) {
+                                        filePicker.launch("*/*")
+                                    } else {
+                                        onAction(AppAction.NearbyShareAction.SendToPeer(peer))
                                     }
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accent,
+                                    contentColor = colors.ink
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)
                             ) {
-                                CookieIcon(
-                                    icon = getDeviceIcon(peer.deviceType),
-                                    bgColor = ExpressiveTokens.PastelPeach,
-                                    size = 42.dp,
-                                    lobes = 8
+                                Text(
+                                    text = "Send",
+                                    fontFamily = LocalAppFont.current,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = peer.alias,
-                                        fontFamily = LocalAppFont.current,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${peer.deviceModel ?: peer.deviceType} · ${peer.ip}",
-                                        fontFamily = LocalAppFont.current,
-                                        fontSize = 11.sp,
-                                        color = colors.muted
-                                    )
-                                }
-
-                                Button(
-                                    onClick = {
-                                        if (state.stagedNearbyFiles.isEmpty()) {
-                                            filePicker.launch("*/*")
-                                        } else {
-                                            onAction(AppAction.NearbyShareAction.SendToPeer(peer))
-                                        }
-                                    },
-                                    shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.accent,
-                                        contentColor = colors.ink
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = "Send",
-                                        fontFamily = LocalAppFont.current,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
                             }
                         }
                     }
@@ -573,6 +615,8 @@ fun ExpressiveSendScreen(
     }
 }
 
+private val radarRingFractions = floatArrayOf(0.34f, 0.67f, 1f)
+
 @Composable
 private fun RadarCanvas(
     localAlias: String,
@@ -581,18 +625,22 @@ private fun RadarCanvas(
     modifier: Modifier = Modifier
 ) {
     val colors = ExpressiveTheme.colors
-    val reduceMotion = ExpressiveMotion.isReducedMotion()
+    val reduceMotion = LocalReducedMotion.current
 
-    val pulseTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseProgress by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (reduceMotion) 1000000 else 3000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse_progress"
-    )
+    val pulseProgressState: State<Float>? = if (reduceMotion) {
+        null
+    } else {
+        val pulseTransition = rememberInfiniteTransition(label = "pulse")
+        pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "pulse_progress"
+        )
+    }
 
     BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
         val width = maxWidth
@@ -601,21 +649,22 @@ private fun RadarCanvas(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val maxR = min(size.width, size.height) * 0.44f
+            val ringStroke = 1.dp.toPx()
+            val ringColor = colors.line.copy(alpha = colors.lineAlpha * 1.6f)
 
-            // Concentric rings (3 fixed)
-            listOf(0.33f, 0.66f, 1f).forEach { fraction ->
+            for (fraction in radarRingFractions) {
                 drawCircle(
-                    color = colors.line.copy(alpha = colors.lineAlpha * 1.5f),
+                    color = ringColor,
                     radius = maxR * fraction,
                     center = center,
-                    style = Stroke(width = 1.dp.toPx())
+                    style = Stroke(width = ringStroke)
                 )
             }
 
-            // Pulse ring
-            if (!reduceMotion) {
+            if (!reduceMotion && pulseProgressState != null) {
+                val pulseProgress = pulseProgressState.value
                 val pulseRadius = maxR * pulseProgress
-                val pulseAlpha = (1f - pulseProgress) * 0.25f
+                val pulseAlpha = (1f - pulseProgress) * 0.28f
                 drawCircle(
                     color = colors.accent.copy(alpha = pulseAlpha),
                     radius = pulseRadius,
@@ -625,33 +674,41 @@ private fun RadarCanvas(
             }
         }
 
-        // Center Cookie ("You" / Local Device Alias)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.align(Alignment.Center)
         ) {
-            CookieIcon(
-                icon = Icons.Outlined.Person,
-                bgColor = colors.accent,
-                iconTint = colors.ink,
-                size = 54.dp,
-                lobes = 10
-            )
-            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .background(colors.accent, OrionShapes.Cookie9Shape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Person,
+                    contentDescription = null,
+                    tint = colors.ink,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = localAlias,
                 fontFamily = LocalAppFont.current,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = colors.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 110.dp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.card.copy(alpha = 0.85f))
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                    .widthIn(max = 140.dp),
                 textAlign = TextAlign.Center
             )
         }
 
-        // Render Discovered Peers around concentric rings
         peers.forEachIndexed { index, peer ->
             val angleDeg = (index * (360f / maxOf(peers.size, 1)) - 60f)
             val angleRad = Math.toRadians(angleDeg.toDouble())
@@ -667,27 +724,26 @@ private fun RadarCanvas(
                     .offset(x = offsetX, y = offsetY)
                     .clickable { onPeerClick(peer) }
             ) {
-                CookieIcon(
+                OrionTonalIcon(
                     icon = getDeviceIcon(peer.deviceType),
-                    bgColor = ExpressiveTokens.PastelPeach,
-                    iconTint = Color(0xFF1E1E1E),
+                    accent = ExpressiveTokens.OrionAmber,
                     size = 40.dp,
-                    lobes = 8
+                    shape = OrionShapes.Cookie6Shape
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = peer.alias,
                     fontFamily = LocalAppFont.current,
-                    fontSize = 10.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.card.copy(alpha = 0.85f))
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                        .widthIn(max = 70.dp),
+                        .clip(CircleShape)
+                        .background(colors.card.copy(alpha = 0.9f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .widthIn(max = 80.dp),
                     textAlign = TextAlign.Center
                 )
             }

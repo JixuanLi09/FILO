@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Ripple Files · Manajer Berkas</string>
-    <string name="launcher_name">Ripple Files\nManajer Berkas</string>
+    <string name="app_name">Filo</string>
+    <string name="launcher_name">Filo</string>
     <string name="cancel">Batal</string>
     <string name="back">Kembali</string>
     <string name="select_all">Pilih Semua</string>
@@ -121,7 +121,7 @@
     <string name="scanning_progress">Memindai…</string>
     <string name="path_label">Jalur</string>
     <string name="downloading_file">Mengunduh berkas…</string>
-    <string name="app_name_title">Ripple Files</string>
+    <string name="app_name_title">Filo</string>
     <string name="app_subtitle">Manajer berkas modern, cepat, dan aman</string>
     <string name="create_action">Buat</string>
     <string name="device_storage_label">Penyimpanan perangkat</string>
@@ -218,7 +218,7 @@
     <string name="grid_columns_value">%1$d kolom</string>
     <string name="bin_retention_title">Waktu penyimpanan tempat sampah</string>
     <string name="bin_retention_desc">Berkas yang melewati batas waktu ini akan dihapus permanen</string>
-    <string name="app_name_brand">Ripple Files</string>
+    <string name="app_name_brand">Filo</string>
     <string name="app_tagline">Manajer berkas modern dan elegan</string>
     <string name="developer_name">Gokul K</string>
     <string name="developer_email">gokul@ripplefiles.app</string>
@@ -234,7 +234,7 @@
     <string name="developer_label">Pengembang</string>
     <string name="lead_developer_title">Pengembang Utama &amp; Desainer</string>
     <string name="made_with_love">Dibuat dengan dedikasi untuk perangkat lunak berkualitas.</string>
-    <string name="copyright_notice">© 2026 Ripple Files. Hak cipta dilindungi undang-undang.</string>
+    <string name="copyright_notice">© 2026 Filo. Hak cipta dilindungi undang-undang.</string>
     <string name="paste_here">Tempel di sini</string>
     <string name="status_and_filename">%1$s %2$s</string>
     <string name="into_target">ke %1$s</string>

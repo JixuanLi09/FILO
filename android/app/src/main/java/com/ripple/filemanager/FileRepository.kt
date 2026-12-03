@@ -11,8 +11,12 @@ import rikka.shizuku.Shizuku
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.yield
 import java.io.File
 import java.io.InputStream
 import kotlinx.collections.immutable.ImmutableList
@@ -50,6 +54,7 @@ data class FileItem(
     val lastModified: Long = 0,
     val originalPath: String? = null,
     val encodedTrashName: String? = null,
+    val encodedVaultName: String? = null,
     val duration: String? = null,
     val thumbnailLink: String? = null,
     val folderItemCount: Int? = null
@@ -406,7 +411,7 @@ class FileRepository(private val context: Context) {
                 NetHttpTransport(),
                 GsonFactory.getDefaultInstance(),
                 credential
-            ).setApplicationName("Sift").build()
+            ).setApplicationName("Filo").build()
             prefs.edit().putString("google_drive_email", email).apply()
         } else {
             driveService = null
@@ -432,10 +437,18 @@ class FileRepository(private val context: Context) {
         prefs.edit().putStringSet("locked_files", current).apply()
     }
     
+    fun isGlobalPasswordDefault(): Boolean = !prefs.contains("lock_password_hash")
     fun getGlobalPasswordHash(): String = prefs.getString("lock_password_hash", null) ?: hashPassword("0000")
     fun setGlobalPasswordHash(hash: String?) = prefs.edit().putString("lock_password_hash", hash).apply()
     fun isBiometricEnabled(): Boolean = prefs.getBoolean("lock_biometric_enabled", false)
     fun setBiometricEnabled(enabled: Boolean) = prefs.edit().putBoolean("lock_biometric_enabled", enabled).apply()
+    fun isAppLockEnabled(): Boolean = prefs.getBoolean("app_lock_enabled", false)
+    fun setAppLockEnabled(enabled: Boolean) = prefs.edit().putBoolean("app_lock_enabled", enabled).apply()
+
+    private val shortDateFormatLocal = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+    }
+    private fun getShortDateFormat(): SimpleDateFormat = shortDateFormatLocal.get()!!
     
     fun hashPassword(password: String): String {
         val bytes = java.security.MessageDigest.getInstance("SHA-256").digest(password.toByteArray())
@@ -545,7 +558,7 @@ class FileRepository(private val context: Context) {
         return@withContext false
     }
 
-    suspend fun getFiles(location: String): List<FileItem> = withContext(Dispatchers.IO) {
+    suspend fun getFiles(location: String, showHidden: Boolean = false, skipSort: Boolean = false): List<FileItem> = withContext(Dispatchers.IO) {
         val pinned = getPinnedFiles()
         val locked = getLockedFiles()
         
@@ -556,57 +569,22 @@ class FileRepository(private val context: Context) {
                 return@withContext emptyList()
             }
         }
+
+        val dateFormat = getShortDateFormat()
         
-        val files = if (location == "pinned") {
-            pinned.mapNotNull { path ->
+        if (location == "pinned") {
+            val items = pinned.mapNotNull { path ->
                 if (path.startsWith("drive_id:")) null else {
                     val f = File(path)
-                    if (f.exists()) f else null
+                    if (f.exists()) fileToItem(f, 0, pinned, locked, dateFormat) else null
                 }
-            }.toTypedArray()
-        } else if (location == "recent") {
-            emptyArray<File>() // handled differently below
-        } else {
-            val resolvedLocation = if (location == "sd" || location == "sd/" || location == "sd:") {
-                com.ripple.filemanager.data.StorageUtils.getSdCardPath(context) ?: location
-            } else {
-                location
-            }
-            val dateFormatForRestricted = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault())
-            if (resolvedLocation.contains("Android/data") || resolvedLocation.contains("Android/obb")) {
-                val restrictedItems = listRestrictedFiles(resolvedLocation, dateFormatForRestricted)
-                if (restrictedItems != null) return@withContext restrictedItems
-            }
-            val rootDir = when (resolvedLocation) {
-                "home" -> Environment.getExternalStorageDirectory()
-                else -> File(resolvedLocation)
-            }
-            var rawFiles = rootDir.listFiles()
-            if (rawFiles == null && resolvedLocation.startsWith("/mnt/media_rw/")) {
-                val alt = File(resolvedLocation.replace("/mnt/media_rw/", "/storage/"))
-                rawFiles = alt.listFiles()
-            }
-            if (rawFiles == null && resolvedLocation.startsWith("/storage/")) {
-                val alt = File(resolvedLocation.replace("/storage/", "/mnt/media_rw/"))
-                rawFiles = alt.listFiles()
-            }
-            if (rawFiles == null && hasShizuku()) {
-                val shizukuItems = listRestrictedFiles(resolvedLocation, dateFormatForRestricted)
-                if (!shizukuItems.isNullOrEmpty()) return@withContext shizukuItems
-            }
-            if (rawFiles == null) {
-                val mediaStoreItems = listMediaStoreFiles(resolvedLocation, dateFormatForRestricted)
-                if (!mediaStoreItems.isNullOrEmpty()) return@withContext mediaStoreItems
-            }
-            rawFiles ?: return@withContext emptyList()
+            }.mapIndexed { index, item -> item.copy(id = index + 1) }
+            return@withContext if (skipSort) items else items.sortedWith(compareBy({ !it.isPinned }, { !it.type.equals("folder") }, { it.name.lowercase() }))
         }
 
-        val items = mutableListOf<FileItem>()
-        var idCounter = 1
-
-        val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
-
         if (location == "recent") {
+            val items = mutableListOf<FileItem>()
+            var idCounter = 1
             try {
                 val historyStr = prefs.getString("recent_actions", "[]")
                 val history = JSONArray(historyStr)
@@ -640,7 +618,6 @@ class FileRepository(private val context: Context) {
                         else -> "file"
                     }
                     
-                    // Display relative time for timestamp, e.g. "Just now", "2 mins ago"
                     val diff = System.currentTimeMillis() - timestamp
                     val timeStr = when {
                         diff < 60_000 -> "Just now"
@@ -650,23 +627,7 @@ class FileRepository(private val context: Context) {
                     }
                     
                     val displayAction = action.replace("Explored", "Visited")
-                    
-                    var durationStr: String? = null
-                    if (type == "video" && file.exists()) {
-                        try {
-                            val retriever = android.media.MediaMetadataRetriever()
-                            retriever.setDataSource(file.absolutePath)
-                            val timeMillis = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                            if (timeMillis != null) {
-                                val secs = (timeMillis / 1000) % 60
-                                val mins = (timeMillis / (1000 * 60)) % 60
-                                val hours = timeMillis / (1000 * 60 * 60)
-                                durationStr = if (hours > 0) String.format("%02d:%02d:%02d", hours, mins, secs)
-                                              else String.format("%02d:%02d", mins, secs)
-                            }
-                            retriever.release()
-                        } catch(e: Exception) {}
-                    }
+                    val durationStr: String? = if (type == "video") videoDurationCache[file.absolutePath] else null
                     
                     items.add(
                         FileItem(
@@ -717,24 +678,194 @@ class FileRepository(private val context: Context) {
             return@withContext items
         }
 
-        for (file in files) {
-            items.add(fileToItem(file, idCounter++, pinned, locked, dateFormat))
+        val resolvedLocation = if (location == "sd" || location == "sd/" || location == "sd:") {
+            com.ripple.filemanager.data.StorageUtils.getSdCardPath(context) ?: location
+        } else {
+            location
+        }
+        if (resolvedLocation.contains("Android/data") || resolvedLocation.contains("Android/obb")) {
+            val restrictedItems = listRestrictedFiles(resolvedLocation, dateFormat)
+            if (restrictedItems != null) return@withContext restrictedItems
         }
 
-        items.sortedWith(compareBy({ !it.isPinned }, { !it.type.equals("folder") }, { it.name.lowercase() }))
+        val primaryRoot = when (resolvedLocation) {
+            "home" -> Environment.getExternalStorageDirectory()
+            else -> File(resolvedLocation)
+        }
+        val candidateDirs = buildList {
+            add(primaryRoot)
+            if (resolvedLocation.startsWith("/mnt/media_rw/")) {
+                add(File(resolvedLocation.replace("/mnt/media_rw/", "/storage/")))
+            } else if (resolvedLocation.startsWith("/storage/")) {
+                add(File(resolvedLocation.replace("/storage/", "/mnt/media_rw/")))
+            }
+        }
+
+        // Fast NIO single-pass directory scan with parallel chunked stat for large folders
+        for (dir in candidateDirs) {
+            try {
+                if (!dir.exists() || !dir.isDirectory) continue
+                val entries = ArrayList<Pair<java.nio.file.Path, String>>(128)
+                java.nio.file.Files.newDirectoryStream(dir.toPath()).use { stream ->
+                    for (entry in stream) {
+                        val name = entry.fileName?.toString() ?: continue
+                        if (!showHidden && name.startsWith(".")) continue
+                        entries.add(entry to name)
+                    }
+                }
+                if (entries.isEmpty()) return@withContext emptyList()
+
+                fun statEntry(entry: java.nio.file.Path, name: String, id: Int): FileItem {
+                    val fullPath = entry.toAbsolutePath().toString()
+                    var isFolder = false
+                    var sizeBytes = 0L
+                    var lastMod = 0L
+                    try {
+                        val attrs = java.nio.file.Files.readAttributes(
+                            entry,
+                            java.nio.file.attribute.BasicFileAttributes::class.java,
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS
+                        )
+                        isFolder = if (attrs.isSymbolicLink) {
+                            entry.toFile().isDirectory
+                        } else {
+                            attrs.isDirectory
+                        }
+                        if (!isFolder) sizeBytes = attrs.size()
+                        lastMod = attrs.lastModifiedTime().toMillis()
+                    } catch (_: Exception) {
+                        val f = entry.toFile()
+                        isFolder = f.isDirectory
+                        if (!isFolder) sizeBytes = f.length()
+                        lastMod = f.lastModified()
+                    }
+                    return buildFileItemFast(
+                        id = id,
+                        fullPath = fullPath,
+                        name = name,
+                        isFolder = isFolder,
+                        sizeBytes = sizeBytes,
+                        lastModified = lastMod,
+                        pinned = pinned,
+                        locked = locked,
+                        dateFormat = dateFormat
+                    )
+                }
+
+                val nioItems = if (entries.size <= 32) {
+                    val list = ArrayList<FileItem>(entries.size)
+                    for (idx in entries.indices) {
+                        val (entry, name) = entries[idx]
+                        list.add(statEntry(entry, name, idx + 1))
+                    }
+                    list
+                } else {
+                    val workerCount = 4
+                    val chunkSize = (entries.size + workerCount - 1) / workerCount
+                    coroutineScope {
+                        val chunkOffsets = (0 until entries.size step chunkSize).toList()
+                        chunkOffsets.map { start ->
+                            val end = minOf(start + chunkSize, entries.size)
+                            async(Dispatchers.IO) {
+                                val localFormat = getShortDateFormat()
+                                val sub = ArrayList<FileItem>(end - start)
+                                for (idx in start until end) {
+                                    val (entry, name) = entries[idx]
+                                    val fullPath = entry.toAbsolutePath().toString()
+                                    var isFolder = false
+                                    var sizeBytes = 0L
+                                    var lastMod = 0L
+                                    try {
+                                        val attrs = java.nio.file.Files.readAttributes(
+                                            entry,
+                                            java.nio.file.attribute.BasicFileAttributes::class.java,
+                                            java.nio.file.LinkOption.NOFOLLOW_LINKS
+                                        )
+                                        isFolder = if (attrs.isSymbolicLink) entry.toFile().isDirectory else attrs.isDirectory
+                                        if (!isFolder) sizeBytes = attrs.size()
+                                        lastMod = attrs.lastModifiedTime().toMillis()
+                                    } catch (_: Exception) {
+                                        val f = entry.toFile()
+                                        isFolder = f.isDirectory
+                                        if (!isFolder) sizeBytes = f.length()
+                                        lastMod = f.lastModified()
+                                    }
+                                    sub.add(
+                                        buildFileItemFast(
+                                            id = idx + 1,
+                                            fullPath = fullPath,
+                                            name = name,
+                                            isFolder = isFolder,
+                                            sizeBytes = sizeBytes,
+                                            lastModified = lastMod,
+                                            pinned = pinned,
+                                            locked = locked,
+                                            dateFormat = localFormat
+                                        )
+                                    )
+                                }
+                                sub
+                            }
+                        }.awaitAll().flatten()
+                    }
+                }
+
+                return@withContext if (skipSort) {
+                    nioItems
+                } else {
+                    nioItems.sortedWith(compareBy({ !it.isPinned }, { !it.type.equals("folder") }, { it.name.lowercase() }))
+                }
+            } catch (_: Exception) {
+                // Fall through to File.listFiles / Shizuku / MediaStore fallbacks
+            }
+        }
+
+        var rawFiles: Array<File>? = null
+        for (dir in candidateDirs) {
+            rawFiles = dir.listFiles()
+            if (rawFiles != null) break
+        }
+        if (rawFiles == null && hasShizuku()) {
+            val shizukuItems = listRestrictedFiles(resolvedLocation, dateFormat)
+            if (!shizukuItems.isNullOrEmpty()) return@withContext shizukuItems
+        }
+        if (rawFiles == null) {
+            val mediaStoreItems = listMediaStoreFiles(resolvedLocation, dateFormat)
+            if (!mediaStoreItems.isNullOrEmpty()) return@withContext mediaStoreItems
+        }
+        val fallbackFiles = rawFiles ?: return@withContext emptyList()
+        val items = ArrayList<FileItem>(fallbackFiles.size)
+        var idCounter = 1
+        for (file in fallbackFiles) {
+            if (!showHidden && file.name.startsWith(".")) continue
+            items.add(fileToItem(file, idCounter++, pinned, locked, dateFormat))
+        }
+        if (skipSort) items else items.sortedWith(compareBy({ !it.isPinned }, { !it.type.equals("folder") }, { it.name.lowercase() }))
     }
 
-    private fun fileToItem(file: File, id: Int, pinned: Set<String>, locked: Set<String>, dateFormat: SimpleDateFormat): FileItem {
-        val isFolder = file.isDirectory
-        val ext = file.extension.lowercase(Locale.getDefault())
+    private fun buildFileItemFast(
+        id: Int,
+        fullPath: String,
+        name: String,
+        isFolder: Boolean,
+        sizeBytes: Long,
+        lastModified: Long,
+        pinned: Set<String>,
+        locked: Set<String>,
+        dateFormat: SimpleDateFormat
+    ): FileItem {
+        val dotIndex = if (isFolder) -1 else name.lastIndexOf('.')
+        val ext = if (dotIndex > 0 && dotIndex < name.length - 1) {
+            name.substring(dotIndex + 1).lowercase(Locale.getDefault())
+        } else ""
 
         val type = when {
             isFolder -> "folder"
-            ext in listOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "svg") -> "image"
-            ext in listOf("mp4", "mkv", "avi", "mov", "webm") -> "video"
-            ext in listOf("mp3", "wav", "ogg", "flac", "m4a") -> "audio"
-            ext in listOf("zip", "rar", "7z", "tar", "gz") -> "archive"
-            ext in listOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "xml", "html", "htm", "md", "csv", "log") -> "doc"
+            ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "gif" || ext == "bmp" || ext == "webp" || ext == "heic" || ext == "heif" || ext == "svg" -> "image"
+            ext == "mp4" || ext == "mkv" || ext == "avi" || ext == "mov" || ext == "webm" -> "video"
+            ext == "mp3" || ext == "wav" || ext == "ogg" || ext == "flac" || ext == "m4a" || ext == "aac" || ext == "opus" -> "audio"
+            ext == "zip" || ext == "rar" || ext == "7z" || ext == "tar" || ext == "gz" -> "archive"
+            ext == "pdf" || ext == "doc" || ext == "docx" || ext == "txt" || ext == "json" || ext == "xls" || ext == "xlsx" || ext == "ppt" || ext == "pptx" || ext == "xml" || ext == "html" || ext == "htm" || ext == "md" || ext == "csv" || ext == "log" -> "doc"
             ext == "apk" -> "apk"
             else -> "file"
         }
@@ -747,36 +878,43 @@ class FileRepository(private val context: Context) {
             else -> "file"
         }
 
-        val count = if (isFolder) {
-            file.list()?.count { !it.startsWith(".") } ?: 0
-        } else 0
-        
-        val sizeStr = if (isFolder) {
-            if (count == 1) "1 item" else "$count items"
-        } else {
-            formatSize(file.length())
-        }
-
-        val changedStr = dateFormat.format(Date(file.lastModified()))
-        
-        val durationStr: String? = if (type == "video") videoDurationCache[file.absolutePath] else null
+        val sizeStr = if (isFolder) "" else formatSize(sizeBytes)
+        val changedStr = if (lastModified > 0L) dateFormat.format(Date(lastModified)) else ""
+        val durationStr: String? = if (type == "video") videoDurationCache[fullPath] else null
 
         return FileItem(
             id = id,
-            path = file.absolutePath,
-            name = file.name,
+            path = fullPath,
+            name = name,
             type = type,
             kind = kind,
             size = sizeStr,
             changed = changedStr,
             owner = "Me",
-            isPinned = pinned.contains(file.absolutePath),
-            isLocked = locked.contains(file.absolutePath),
-            isEmptyFolder = isFolder && count == 0,
-            sizeBytes = if (isFolder) 0L else file.length(),
-            lastModified = file.lastModified(),
+            isPinned = pinned.contains(fullPath),
+            isLocked = locked.contains(fullPath),
+            isEmptyFolder = false,
+            sizeBytes = sizeBytes,
+            lastModified = lastModified,
             duration = durationStr,
-            folderItemCount = if (isFolder) count else null
+            folderItemCount = null
+        )
+    }
+
+    private fun fileToItem(file: File, id: Int, pinned: Set<String>, locked: Set<String>, dateFormat: SimpleDateFormat): FileItem {
+        val isFolder = file.isDirectory
+        val lastMod = file.lastModified()
+        val sizeBytes = if (isFolder) 0L else file.length()
+        return buildFileItemFast(
+            id = id,
+            fullPath = file.absolutePath,
+            name = file.name,
+            isFolder = isFolder,
+            sizeBytes = sizeBytes,
+            lastModified = lastMod,
+            pinned = pinned,
+            locked = locked,
+            dateFormat = dateFormat
         )
     }
 
@@ -1463,7 +1601,9 @@ class FileRepository(private val context: Context) {
         
         val pinned = getPinnedFiles()
         val locked = getLockedFiles()
+        val sharedDateFormat = getShortDateFormat()
         var idCounter = 100000
+        var processedCount = 0
 
         try {
             rootDir.walkTopDown().onEnter { dir ->
@@ -1473,28 +1613,39 @@ class FileRepository(private val context: Context) {
                 !path.contains("/Android/obb") &&
                 !name.startsWith(".ripple_trash") &&
                 !path.contains("/.ripple_trash") &&
+                !name.startsWith(".filo_vault") &&
                 (!name.startsWith(".") || dir == rootDir)
             }.forEach { file ->
-                if (file.name.startsWith(".")) return@forEach
-                if (file.absolutePath.contains("/.ripple_trash")) return@forEach
+                if (!isActive) return@forEach
+                val name = file.name
+                if (name.startsWith(".")) return@forEach
+                val fullPath = file.absolutePath
+                if (fullPath.contains("/.ripple_trash") || fullPath.contains("/.filo_vault")) return@forEach
+                processedCount++
+                if (processedCount % 128 == 0) {
+                    yield()
+                }
 
-                
                 if (file.isDirectory) {
-                    val children = file.list()
-                    if (children != null && children.isEmpty()) {
+                    val isDirEmpty = try {
+                        java.nio.file.Files.newDirectoryStream(file.toPath()).use { !it.iterator().hasNext() }
+                    } catch (_: Exception) {
+                        file.list()?.isEmpty() == true
+                    }
+                    if (isDirEmpty) {
                         val modified = file.lastModified()
                         emptyFolderFiles.add(
                             FileItem(
                                 id = idCounter++,
-                                path = file.absolutePath,
-                                name = file.name,
+                                path = fullPath,
+                                name = name,
                                 type = "folder",
                                 kind = "folder",
                                 size = "--",
-                                changed = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date(modified)),
+                                changed = sharedDateFormat.format(Date(modified)),
                                 owner = "Me",
-                                isPinned = pinned.contains(file.absolutePath),
-                                isLocked = locked.contains(file.absolutePath),
+                                isPinned = pinned.contains(fullPath),
+                                isLocked = locked.contains(fullPath),
                                 isEmptyFolder = true,
                                 sizeBytes = 0L,
                                 lastModified = modified
@@ -1503,63 +1654,51 @@ class FileRepository(private val context: Context) {
                     }
                 } else {
                     val size = file.length()
-                    val ext = file.extension.lowercase(Locale.getDefault())
+                    val dotIdx = name.lastIndexOf('.')
+                    val ext = if (dotIdx > 0 && dotIdx < name.length - 1) name.substring(dotIdx + 1).lowercase(Locale.getDefault()) else ""
                     val modified = file.lastModified()
-                    val changedStr = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date(modified))
-                    
-                    var durationStr: String? = null
-                    
-                    val typeStr = when {
-                        ext in setOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic") -> "image"
-                        ext in setOf("mp4", "mkv", "avi", "mov", "wmv", "flv", "webm") -> "video"
-                        ext in setOf("mp3", "wav", "flac", "ogg", "m4a", "aac") -> "audio"
-                        ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz") -> "archive"
-                        ext in setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv") -> "doc"
-                        ext in setOf("apk", "xapk", "aab") -> "apk"
+                    val changedStr = sharedDateFormat.format(Date(modified))
+
+                    val typeStr = when (ext) {
+                        in imgExts -> "image"
+                        in vidExts -> "video"
+                        in audioExts -> "audio"
+                        in archiveExts -> "archive"
+                        in docExts -> "doc"
+                        in appExts -> "apk"
                         else -> "file"
                     }
                     val item = FileItem(
                         id = idCounter++,
-                        path = file.absolutePath,
-                        name = file.name,
+                        path = fullPath,
+                        name = name,
                         type = typeStr,
                         kind = "file",
                         size = formatSize(size),
                         changed = changedStr,
                         owner = "Me",
-                        isPinned = pinned.contains(file.absolutePath),
-                        isLocked = locked.contains(file.absolutePath),
+                        isPinned = pinned.contains(fullPath),
+                        isLocked = locked.contains(fullPath),
                         isEmptyFolder = false,
                         sizeBytes = size,
                         lastModified = modified,
-                        duration = durationStr
+                        duration = null
                     )
-                    
-                    if (ext in docExts) {
-                        docFiles.add(item)
-                        docsSize += size
-                    } else if (ext in imgExts) {
-                        imgFiles.add(item)
-                        imgSize += size
-                    } else if (ext in vidExts) {
-                        vidFiles.add(item)
-                        vidSize += size
-                    } else if (ext in audioExts) {
-                        audioFiles.add(item)
-                        audioSize += size
-                    } else if (ext in appExts) {
-                        appFiles.add(item)
-                        appSize += size
-                    } else if (ext in archiveExts) {
-                        archiveFiles.add(item)
-                        archiveSize += size
+
+                    when (ext) {
+                        in docExts -> { docFiles.add(item); docsSize += size }
+                        in imgExts -> { imgFiles.add(item); imgSize += size }
+                        in vidExts -> { vidFiles.add(item); vidSize += size }
+                        in audioExts -> { audioFiles.add(item); audioSize += size }
+                        in appExts -> { appFiles.add(item); appSize += size }
+                        in archiveExts -> { archiveFiles.add(item); archiveSize += size }
                     }
-                    
+
                     if (size >= 50L * 1024L * 1024L) {
                         largeFiles.add(item)
                         largeFilesSize += size
                     }
-                    
+
                     if (size > 1024L) { // Only consider files larger than 1KB for duplicates
                         allFilesBySize.getOrPut(size) { mutableListOf() }.add(item)
                     }
@@ -1578,13 +1717,13 @@ class FileRepository(private val context: Context) {
             val modified = f.lastModified()
             val isDir = f.isDirectory
             val ext = f.extension.lowercase(Locale.getDefault())
-            val typeStr = when {
-                ext in setOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic") -> "image"
-                ext in setOf("mp4", "mkv", "avi", "mov", "wmv", "flv", "webm") -> "video"
-                ext in setOf("mp3", "wav", "flac", "ogg", "m4a", "aac") -> "audio"
-                ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz") -> "archive"
-                ext in setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv") -> "doc"
-                ext in setOf("apk", "xapk", "aab") -> "apk"
+            val typeStr = when (ext) {
+                in imgExts -> "image"
+                in vidExts -> "video"
+                in audioExts -> "audio"
+                in archiveExts -> "archive"
+                in docExts -> "doc"
+                in appExts -> "apk"
                 else -> "file"
             }
             FileItem(
@@ -1594,11 +1733,11 @@ class FileRepository(private val context: Context) {
                 type = if (isDir) "folder" else typeStr,
                 kind = if (isDir) "folder" else "file",
                 size = if (isDir) "--" else formatSize(size),
-                changed = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date(modified)),
+                changed = sharedDateFormat.format(Date(modified)),
                 owner = "Me",
                 isPinned = pinned.contains(f.absolutePath),
                 isLocked = locked.contains(f.absolutePath),
-                isEmptyFolder = isDir && (f.list()?.isEmpty() == true),
+                isEmptyFolder = false,
                 sizeBytes = size,
                 lastModified = modified
             )
@@ -1902,8 +2041,100 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
         return@withContext trashFiles
     }
 
+    private fun queryMediaStoreCategory(categoryKey: String): List<FileItem> {
+        val key = categoryKey.lowercase(Locale.getDefault())
+        val uri = when (key) {
+            "image", "images" -> android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            "video", "videos" -> android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            "audio", "music" -> android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            else -> android.provider.MediaStore.Files.getContentUri("external")
+        }
+
+        val docExts = setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv")
+        val appExts = setOf("apk", "xapk", "aab")
+        val archiveExts = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
+
+        val selection = when (key) {
+            "large", "largefiles", "large files", "other files", "other" ->
+                "${android.provider.MediaStore.MediaColumns.SIZE} >= ?"
+            else -> null
+        }
+        val selectionArgs = if (selection != null) arrayOf((50L * 1024L * 1024L).toString()) else null
+
+        val projection = arrayOf(
+            android.provider.MediaStore.MediaColumns.DATA,
+            android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+            android.provider.MediaStore.MediaColumns.SIZE,
+            android.provider.MediaStore.MediaColumns.DATE_MODIFIED
+        )
+
+        val pinned = getPinnedFiles()
+        val locked = getLockedFiles()
+        val dateFormat = getShortDateFormat()
+        val results = ArrayList<FileItem>(256)
+        var idCounter = 400000
+
+        try {
+            context.contentResolver.query(
+                uri,
+                projection,
+                selection,
+                selectionArgs,
+                "${android.provider.MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+            )?.use { cursor ->
+                val dataCol = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA)
+                val nameCol = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.SIZE)
+                val modCol = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATE_MODIFIED)
+
+                while (cursor.moveToNext()) {
+                    val path = if (dataCol >= 0) cursor.getString(dataCol) else null
+                    if (path.isNullOrEmpty() || path.contains("/.") || path.contains("/Android/data") || path.contains("/Android/obb")) continue
+                    val name = (if (nameCol >= 0) cursor.getString(nameCol) else null) ?: path.substringAfterLast('/')
+                    if (name.startsWith(".")) continue
+
+                    val dotIdx = name.lastIndexOf('.')
+                    val ext = if (dotIdx > 0 && dotIdx < name.length - 1) name.substring(dotIdx + 1).lowercase(Locale.getDefault()) else ""
+
+                    val matches = when (key) {
+                        "image", "images" -> true
+                        "video", "videos" -> true
+                        "audio", "music" -> true
+                        "doc", "docs", "documents" -> ext in docExts
+                        "apk", "app", "apps" -> ext in appExts
+                        "archive", "archives" -> ext in archiveExts
+                        "large", "largefiles", "large files", "other files", "other" -> ext.isNotEmpty()
+                        else -> false
+                    }
+                    if (!matches) continue
+
+                    val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                    val lastMod = if (modCol >= 0) cursor.getLong(modCol) * 1000L else 0L
+
+                    results.add(
+                        buildFileItemFast(
+                            id = idCounter++,
+                            fullPath = path,
+                            name = name,
+                            isFolder = false,
+                            sizeBytes = sizeBytes,
+                            lastModified = lastMod,
+                            pinned = pinned,
+                            locked = locked,
+                            dateFormat = dateFormat
+                        )
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return results
+    }
+
     suspend fun getCategoryFiles(categoryKey: String, cleanerData: CleanerData?): List<FileItem> = withContext(Dispatchers.IO) {
-        val cached = when (categoryKey.lowercase(Locale.getDefault())) {
+        val key = categoryKey.lowercase(Locale.getDefault())
+        val cached = when (key) {
             "image", "images" -> cleanerData?.images?.files
             "video", "videos" -> cleanerData?.videos?.files
             "audio", "music" -> cleanerData?.audio?.files
@@ -1917,56 +2148,28 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
             else -> null
         }
         if (cached != null) {
-            val existing = cached.filter { java.io.File(it.path).exists() }
-            return@withContext existing
+            return@withContext cached
         }
 
-        if (categoryKey.equals("download", ignoreCase = true) || categoryKey.equals("downloads", ignoreCase = true)) {
+        if (key == "download" || key == "downloads") {
             val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val downloadFilesList = downloadDir.listFiles()?.filter { !it.name.startsWith(".") } ?: emptyList()
-            val pinned = getPinnedFiles()
-            val locked = getLockedFiles()
-            var idCounter = 300000
-            val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
-            return@withContext downloadFilesList.map { f ->
-                val size = if (f.isFile) f.length() else 0L
-                val modified = f.lastModified()
-                val isDir = f.isDirectory
-                val ext = f.extension.lowercase(Locale.getDefault())
-                val typeStr = when {
-                    ext in setOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic") -> "image"
-                    ext in setOf("mp4", "mkv", "avi", "mov", "wmv", "flv", "webm") -> "video"
-                    ext in setOf("mp3", "wav", "flac", "ogg", "m4a", "aac") -> "audio"
-                    ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz") -> "archive"
-                    ext in setOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "csv") -> "doc"
-                    ext in setOf("apk", "xapk", "aab") -> "apk"
-                    else -> "file"
-                }
-                FileItem(
-                    id = idCounter++,
-                    path = f.absolutePath,
-                    name = f.name,
-                    type = if (isDir) "folder" else typeStr,
-                    kind = if (isDir) "folder" else "file",
-                    size = if (isDir) "--" else formatSize(size),
-                    changed = dateFormat.format(Date(modified)),
-                    owner = "Me",
-                    isPinned = pinned.contains(f.absolutePath),
-                    isLocked = locked.contains(f.absolutePath),
-                    isEmptyFolder = isDir && (f.list()?.isEmpty() == true),
-                    sizeBytes = size,
-                    lastModified = modified
-                )
-            }.sortedByDescending { it.lastModified }
+            return@withContext getFiles(downloadDir.absolutePath, showHidden = false, skipSort = true)
+                .sortedByDescending { it.lastModified }
+        }
+
+        if (key in setOf("image", "images", "video", "videos", "audio", "music", "doc", "docs", "documents", "apk", "app", "apps", "archive", "archives", "large", "largefiles", "large files", "other files", "other")) {
+            val fastResults = queryMediaStoreCategory(key)
+            if (fastResults.isNotEmpty()) {
+                return@withContext fastResults
+            }
         }
 
         if (cleanerData != null) {
-            val nonNullCached: List<FileItem> = cached ?: emptyList()
-            return@withContext nonNullCached.filter { file: FileItem -> java.io.File(file.path).exists() }
+            return@withContext emptyList()
         }
 
         val scanned = scanDeviceForCleaner()
-        val result = when (categoryKey.lowercase(Locale.getDefault())) {
+        return@withContext when (key) {
             "image", "images" -> scanned.images.files
             "video", "videos" -> scanned.videos.files
             "audio", "music" -> scanned.audio.files
@@ -1979,7 +2182,347 @@ suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
             "empty folders", "empty_folders" -> scanned.emptyFolders.files
             else -> emptyList()
         }
-        return@withContext result.filter { file: FileItem -> java.io.File(file.path).exists() }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // PRIVATE VAULT (App-private internal storage hidden from MediaStore/Gallery)
+    // ═══════════════════════════════════════════════════════════════════════
+
+    val vaultDir: File
+        get() = File(context.filesDir, ".filo_vault")
+
+    private val vaultRegistryLock = Any()
+
+    private fun copyFileOrFolderBuffered(src: File, dst: File): Boolean {
+        return try {
+            if (src.isDirectory) {
+                if (!dst.exists() && !dst.mkdirs()) return false
+                val children = src.listFiles() ?: return true
+                for (child in children) {
+                    if (!copyFileOrFolderBuffered(child, File(dst, child.name))) return false
+                }
+                true
+            } else {
+                dst.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                src.inputStream().use { input ->
+                    dst.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+                true
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    private fun computeSizeFast(file: File): Long {
+        if (!file.exists()) return 0L
+        if (!file.isDirectory) return file.length()
+        var sum = 0L
+        file.walkTopDown().forEach { if (it.isFile) sum += it.length() }
+        return sum
+    }
+
+    private fun removeFromMediaStore(path: String) {
+        try {
+            val uri = android.provider.MediaStore.Files.getContentUri("external")
+            val where = "${android.provider.MediaStore.MediaColumns.DATA} = ? OR ${android.provider.MediaStore.MediaColumns.DATA} LIKE ?"
+            val args = arrayOf(path, "$path/%")
+            context.contentResolver.delete(uri, where, args)
+        } catch (_: Exception) {}
+    }
+
+    suspend fun moveToVault(paths: List<String>): Int = withContext(Dispatchers.IO) {
+        if (paths.isEmpty()) return@withContext 0
+        if (!vaultDir.exists()) vaultDir.mkdirs()
+        val noMedia = File(vaultDir, ".nomedia")
+        if (!noMedia.exists()) {
+            try { noMedia.createNewFile() } catch (_: Exception) {}
+        }
+
+        val registryFile = File(vaultDir, "vault_registry.json")
+        var movedCount = 0
+
+        val entriesToAdd = mutableListOf<JSONObject>()
+        val movedSourcePaths = mutableListOf<String>()
+
+        for (path in paths) {
+            try {
+                if (path.startsWith("drive_id:") || path.startsWith("mega_id:") || path.startsWith("smb_") || path.startsWith("ftp_") || path.startsWith("sftp_") || path.startsWith("webdav_") || path.startsWith("nextcloud_")) {
+                    continue
+                }
+                val sourceFile = File(path)
+                val encodedName = "${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}"
+                val destFile = File(vaultDir, encodedName)
+                val isRestricted = path.contains("Android/data") || path.contains("Android/obb")
+
+                var originalName = sourceFile.name
+                var isDir = sourceFile.isDirectory
+                var sizeBytes = 0L
+                var success = false
+
+                if (isRestricted && hasShizuku()) {
+                    success = runShizukuCommand("cp -r \"$path\" \"${destFile.absolutePath}\"")
+                    if (success && destFile.exists()) {
+                        isDir = destFile.isDirectory
+                        sizeBytes = computeSizeFast(destFile)
+                        runShizukuCommand("rm -rf \"$path\"")
+                    }
+                } else if (sourceFile.exists()) {
+                    isDir = sourceFile.isDirectory
+                    sizeBytes = computeSizeFast(sourceFile)
+                    success = sourceFile.renameTo(destFile)
+                    if (!success) {
+                        success = copyFileOrFolderBuffered(sourceFile, destFile)
+                        if (success && destFile.exists()) {
+                            var deleted = sourceFile.deleteRecursively()
+                            if (!deleted && sourceFile.exists()) {
+                                removeFromMediaStore(path)
+                                if (hasShizuku()) runShizukuCommand("rm -rf \"$path\"")
+                                deleted = !sourceFile.exists()
+                            }
+                            if (!deleted) {
+                                destFile.deleteRecursively()
+                                success = false
+                            }
+                        } else {
+                            destFile.deleteRecursively()
+                            success = false
+                        }
+                    }
+                }
+
+                if (success && destFile.exists()) {
+                    removeFromMediaStore(path)
+                    movedSourcePaths.add(path)
+                    entriesToAdd.add(
+                        JSONObject().apply {
+                            put("encodedName", encodedName)
+                            put("originalPath", path)
+                            put("originalName", originalName)
+                            put("isDirectory", isDir)
+                            put("vaultedAt", System.currentTimeMillis())
+                            put("sizeBytes", sizeBytes)
+                        }
+                    )
+                    movedCount++
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        if (entriesToAdd.isNotEmpty()) {
+            synchronized(vaultRegistryLock) {
+                val registry = if (registryFile.exists()) {
+                    try { JSONArray(registryFile.readText()) } catch (_: Exception) { JSONArray() }
+                } else {
+                    JSONArray()
+                }
+                entriesToAdd.forEach { registry.put(it) }
+                registryFile.writeText(registry.toString())
+            }
+        }
+
+        if (movedSourcePaths.isNotEmpty()) {
+            try {
+                android.media.MediaScannerConnection.scanFile(context, movedSourcePaths.toTypedArray(), null, null)
+            } catch (_: Exception) {}
+        }
+
+        movedCount
+    }
+
+    suspend fun getVaultFiles(): List<FileItem> = withContext(Dispatchers.IO) {
+        if (!vaultDir.exists()) return@withContext emptyList()
+        val registryFile = File(vaultDir, "vault_registry.json")
+        if (!registryFile.exists()) return@withContext emptyList()
+
+        val snapshot = synchronized(vaultRegistryLock) {
+            try { JSONArray(registryFile.readText()) } catch (_: Exception) { JSONArray() }
+        }
+        val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+        val items = mutableListOf<FileItem>()
+        val validEntries = JSONArray()
+        val usedIds = mutableSetOf<Int>()
+        var pruned = false
+
+        for (i in 0 until snapshot.length()) {
+            val entry = snapshot.optJSONObject(i) ?: continue
+            val encName = entry.optString("encodedName")
+            if (encName.isEmpty()) continue
+            val vaultFile = File(vaultDir, encName)
+            if (!vaultFile.exists()) {
+                pruned = true
+                continue
+            }
+            validEntries.put(entry)
+            val originalPath = entry.optString("originalPath")
+            val originalName = entry.optString("originalName", vaultFile.name)
+            val isDirectory = entry.optBoolean("isDirectory", vaultFile.isDirectory)
+            val vaultedAt = entry.optLong("vaultedAt", vaultFile.lastModified())
+            val sizeBytes = entry.optLong("sizeBytes", -1L).let {
+                if (it >= 0L) it else computeSizeFast(vaultFile)
+            }
+
+            val ext = if (isDirectory) "" else originalName.substringAfterLast('.', "").lowercase(Locale.getDefault())
+            val type = when {
+                isDirectory -> "folder"
+                ext in listOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "svg") -> "image"
+                ext in listOf("mp4", "mkv", "avi", "mov", "webm") -> "video"
+                ext in listOf("mp3", "wav", "ogg", "flac", "m4a", "aac", "opus") -> "audio"
+                ext in listOf("zip", "rar", "7z", "tar", "gz") -> "archive"
+                ext in listOf("pdf", "doc", "docx", "txt", "json", "xls", "xlsx", "ppt", "pptx", "xml", "html", "htm", "md", "csv", "log") -> "doc"
+                ext == "apk" -> "apk"
+                else -> "file"
+            }
+            val kind = when (type) {
+                "folder" -> "folder"
+                "image", "video", "audio" -> "media"
+                "archive" -> "archive"
+                "doc" -> "doc"
+                else -> "file"
+            }
+
+            var uniqueId = encName.hashCode() and 0x7FFFFFFF
+            while (!usedIds.add(uniqueId)) {
+                uniqueId++
+            }
+
+            items.add(
+                FileItem(
+                    id = uniqueId,
+                    path = vaultFile.absolutePath,
+                    name = originalName,
+                    type = type,
+                    kind = kind,
+                    size = if (isDirectory) formatSize(sizeBytes) else formatSize(sizeBytes),
+                    changed = dateFormat.format(Date(vaultedAt)),
+                    owner = "Vault",
+                    isPinned = false,
+                    isLocked = false,
+                    isEmptyFolder = isDirectory && (vaultFile.list()?.isEmpty() == true),
+                    sizeBytes = sizeBytes,
+                    lastModified = vaultedAt,
+                    originalPath = originalPath,
+                    encodedVaultName = encName
+                )
+            )
+        }
+
+        if (pruned) {
+            synchronized(vaultRegistryLock) {
+                registryFile.writeText(validEntries.toString())
+            }
+        }
+
+        items.sortedByDescending { it.lastModified }
+    }
+
+    suspend fun restoreFromVault(encodedNames: List<String>): Int = withContext(Dispatchers.IO) {
+        if (encodedNames.isEmpty() || !vaultDir.exists()) return@withContext 0
+        val registryFile = File(vaultDir, "vault_registry.json")
+        if (!registryFile.exists()) return@withContext 0
+
+        val targetSet = encodedNames.toSet()
+        val snapshot = synchronized(vaultRegistryLock) {
+            try { JSONArray(registryFile.readText()) } catch (_: Exception) { JSONArray() }
+        }
+
+        val remainingRegistry = JSONArray()
+        val restoredPaths = mutableListOf<String>()
+        var restoredCount = 0
+
+        for (i in 0 until snapshot.length()) {
+            val entry = snapshot.optJSONObject(i) ?: continue
+            val encName = entry.optString("encodedName")
+            if (encName !in targetSet) {
+                remainingRegistry.put(entry)
+                continue
+            }
+
+            val originalPath = entry.optString("originalPath")
+            val originalName = entry.optString("originalName")
+            val vaultFile = File(vaultDir, encName)
+            if (!vaultFile.exists()) continue
+
+            val fallbackDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val intendedDest = if (originalPath.isNotBlank()) File(originalPath) else File(fallbackDir, originalName)
+            val parentDir = intendedDest.parentFile ?: fallbackDir
+            if (!parentDir.exists()) parentDir.mkdirs()
+
+            val destFile = if (intendedDest.exists()) {
+                val existingNames = parentDir.list()?.toSet() ?: emptySet()
+                File(parentDir, suggestNonConflictingName(originalName.ifBlank { intendedDest.name }, existingNames))
+            } else {
+                intendedDest
+            }
+
+            var ok = vaultFile.renameTo(destFile)
+            if (!ok) {
+                ok = copyFileOrFolderBuffered(vaultFile, destFile)
+                if (ok && destFile.exists()) {
+                    vaultFile.deleteRecursively()
+                } else {
+                    destFile.deleteRecursively()
+                    ok = false
+                }
+            }
+
+            if (ok && destFile.exists()) {
+                restoredCount++
+                restoredPaths.add(destFile.absolutePath)
+            } else {
+                remainingRegistry.put(entry)
+            }
+        }
+
+        synchronized(vaultRegistryLock) {
+            registryFile.writeText(remainingRegistry.toString())
+        }
+
+        if (restoredPaths.isNotEmpty()) {
+            try {
+                android.media.MediaScannerConnection.scanFile(context, restoredPaths.toTypedArray(), null, null)
+            } catch (_: Exception) {}
+        }
+
+        restoredCount
+    }
+
+    suspend fun permanentlyDeleteVault(encodedNames: List<String>): Int = withContext(Dispatchers.IO) {
+        if (encodedNames.isEmpty() || !vaultDir.exists()) return@withContext 0
+        val registryFile = File(vaultDir, "vault_registry.json")
+        if (!registryFile.exists()) return@withContext 0
+
+        val targetSet = encodedNames.toSet()
+        var deletedCount = 0
+        synchronized(vaultRegistryLock) {
+            val registry = try { JSONArray(registryFile.readText()) } catch (_: Exception) { JSONArray() }
+            val newRegistry = JSONArray()
+            for (i in 0 until registry.length()) {
+                val entry = registry.optJSONObject(i) ?: continue
+                val encName = entry.optString("encodedName")
+                if (encName in targetSet) {
+                    val f = File(vaultDir, encName)
+                    if (!f.exists() || f.deleteRecursively()) {
+                        deletedCount++
+                    } else {
+                        newRegistry.put(entry)
+                    }
+                } else {
+                    newRegistry.put(entry)
+                }
+            }
+            registryFile.writeText(newRegistry.toString())
+        }
+        deletedCount
     }
 }
 

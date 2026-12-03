@@ -6,49 +6,62 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * Expressive design tokens – warm cocoa palette.
+ * Orion-inspired expressive design tokens.
+ * Warm Dusk charcoal surfaces by default in Dark mode, pure black in AMOLED,
+ * crisp off-white in Light mode, with semantic pastel accents.
  */
 @Immutable
 object ExpressiveTokens {
-    // ── Dark palette ──
-    val DarkBg = Color(0xFF1B1210)
-    val DarkContainer = Color(0xFF5E352D)
-    val DarkCard = Color(0xFF71443A)
-    val DarkInsetCard = Color(0xFF3F2420)
-    val DarkAccent = Color(0xFFF8B8A8)
-    val DarkInk = Color(0xFF4D241E)
+    // ── Orion Dusk Dark palette (soft warm charcoal-slate surfaces) ──
+    val DarkBg = Color(0xFF191517)
+    val DarkContainer = Color(0xFF231E20)
+    val DarkCard = Color(0xFF2B2527)
+    val DarkInsetCard = Color(0xFF332C2F)
+    val DarkAccent = Color(0xFFEAE0DF)
+    val DarkInk = Color(0xFF211A1A)
     val DarkSand = Color(0xFFF6D391)
-    val DarkText = Color(0xFFFFE4DC)
-    val DarkMuted = Color(0xFFD6A598)
-    val DarkLine = Color(0xFFFFCDBE)
-    val DarkLineAlpha = 0.14f
+    val DarkText = Color(0xFFF3ECEB)
+    val DarkMuted = Color(0xFFB5A9A7)
+    val DarkLine = Color(0xFFFFFFFF)
+    val DarkLineAlpha = 0.08f
     val DarkShadow = Color(0x47000000)
-    val DarkGlow = Color(0xFF7A4A3F)
+    val DarkGlow = Color(0xFF4B3D3B)
 
     // ── AMOLED palette (pure black surface variant layered on dark mode) ──
     val AmoledBg = Color(0xFF000000)
-    val AmoledContainer = Color(0xFF110B09)
-    val AmoledCard = Color(0xFF1A1210)
-    val AmoledInsetCard = Color(0xFF0A0605)
-    val AmoledLine = Color(0xFFFFE4DC)
-    val AmoledLineAlpha = 0.10f
-    val AmoledShadow = Color(0x99000000) // rgba(0,0,0,.6)
-    val AmoledGlow = Color(0xFF7A4A3F).copy(alpha = 0.50f)
+    val AmoledContainer = Color(0xFF0D0C0D)
+    val AmoledCard = Color(0xFF151315)
+    val AmoledInsetCard = Color(0xFF1D1A1D)
+    val AmoledLine = Color(0xFFFFFFFF)
+    val AmoledLineAlpha = 0.09f
+    val AmoledShadow = Color(0x99000000)
+    val AmoledGlow = Color(0xFF4B3D3B).copy(alpha = 0.45f)
 
-    // ── Light palette ──
-    val LightBg = Color(0xFFFDF8F3)
-    val LightContainer = Color(0xFFF2E1CB)
-    val LightCard = Color(0xFFE8CBA5)
-    val LightInsetCard = Color(0xFFD9AE78)
+    // ── Light palette (clean warm alabaster & tonal slate containers) ──
+    val LightBg = Color(0xFFFCF8FA)
+    val LightContainer = Color(0xFFF3EEF2)
+    val LightCard = Color(0xFFEBE4E9)
+    val LightInsetCard = Color(0xFFE2DAE0)
     val LightAccent = Color(0xFFB85A2C)
-    val LightInk = Color(0xFFFFF8F2)
+    val LightInk = Color(0xFFFFF8F5)
     val LightSand = Color(0xFF7C5518)
-    val LightText = Color(0xFF2B1A10)
-    val LightMuted = Color(0xFF7C5A3E)
-    val LightLine = Color(0xFF2B1A10)
-    val LightLineAlpha = 0.09f
-    val LightShadow = Color(0xFF6E4123).copy(alpha = 0.22f)
-    val LightGlow = Color(0xFFEEC9A3)
+    val LightText = Color(0xFF231D20)
+    val LightMuted = Color(0xFF6B6066)
+    val LightLine = Color(0xFF231D20)
+    val LightLineAlpha = 0.08f
+    val LightShadow = Color(0xFF3E2D24).copy(alpha = 0.14f)
+    val LightGlow = Color(0xFFEAD4C3)
+
+    // ── Semantic Orion accents (for Bento cards, Storage Hero banners, Categories) ──
+    val OrionBlue = Color(0xFF2563EB)
+    val OrionPurple = Color(0xFF7C3AED)
+    val OrionTeal = Color(0xFF0D9488)
+    val OrionAmber = Color(0xFFD97706)
+    val OrionGreen = Color(0xFF10B981)
+    val OrionRose = Color(0xFFE11D48)
+    val OrionSky = Color(0xFF0284C7)
+    val OrionIndigo = Color(0xFF4F46E5)
+    val OrionCaution = Color(0xFFF59E0B)
 
     // ── Category pastels ──
     val PastelRose = Color(0xFFF5A9C3)
@@ -65,7 +78,7 @@ object ExpressiveTokens {
     var isMonochromeDark: Boolean = true
 
     val OnPastel: Color
-        get() = if (isMonochrome) (if (isMonochromeDark) Color.White else Color.Black) else Color(0xFF3B1C17)
+        get() = if (isMonochrome) (if (isMonochromeDark) Color.White else Color.Black) else Color(0xFF2B1815)
 
     fun categoryPastel(category: String): Color {
         if (isMonochrome) {
@@ -84,7 +97,27 @@ object ExpressiveTokens {
             else -> PastelPeach
         }
     }
+
+    fun categorySemantic(category: String): Color {
+        if (isMonochrome) {
+            return if (isMonochromeDark) Color(0xFF888888) else Color(0xFF555555)
+        }
+        return when (category.lowercase()) {
+            "images", "image" -> Color(0xFFEA6A47)
+            "videos", "video" -> Color(0xFFDB4B7D)
+            "audio", "music" -> Color(0xFF8B5CF6)
+            "docs", "doc", "documents" -> Color(0xFF2E7FE8)
+            "apps", "apk" -> Color(0xFF2FA36B)
+            "downloads", "download" -> Color(0xFF149E93)
+            "archives", "archive", "zip", "rar", "7z" -> Color(0xFF7D63D9)
+            "large", "big" -> Color(0xFFD9822B)
+            "folder" -> Color(0xFF637A9F)
+            else -> Color(0xFF64748B)
+        }
+    }
 }
+
+typealias ExpressiveColors = ExpressiveTokens
 
 @Immutable
 data class ExpressiveColorScheme(
@@ -100,8 +133,13 @@ data class ExpressiveColorScheme(
     val line: Color,
     val lineAlpha: Float,
     val shadow: Color = Color(0x47000000),
-    val glow: Color = Color(0xFF7A4A3F),
-    val isAmoled: Boolean = false
+    val glow: Color = Color(0xFF4B3D3B),
+    val isAmoled: Boolean = false,
+    val isDark: Boolean = true,
+    val surfaceLowest: Color = bg,
+    val surfaceLow: Color = container,
+    val surfaceHigh: Color = card,
+    val surfaceHighest: Color = insetCard
 ) {
     val card2: Color get() = insetCard
 }
@@ -120,7 +158,12 @@ val DarkExpressiveColorScheme = ExpressiveColorScheme(
     lineAlpha = ExpressiveTokens.DarkLineAlpha,
     shadow = ExpressiveTokens.DarkShadow,
     glow = ExpressiveTokens.DarkGlow,
-    isAmoled = false
+    isAmoled = false,
+    isDark = true,
+    surfaceLowest = Color(0xFF131011),
+    surfaceLow = ExpressiveTokens.DarkContainer,
+    surfaceHigh = ExpressiveTokens.DarkCard,
+    surfaceHighest = ExpressiveTokens.DarkInsetCard
 )
 
 val AmoledExpressiveColorScheme = ExpressiveColorScheme(
@@ -137,7 +180,12 @@ val AmoledExpressiveColorScheme = ExpressiveColorScheme(
     lineAlpha = ExpressiveTokens.AmoledLineAlpha,
     shadow = ExpressiveTokens.AmoledShadow,
     glow = ExpressiveTokens.AmoledGlow,
-    isAmoled = true
+    isAmoled = true,
+    isDark = true,
+    surfaceLowest = Color.Black,
+    surfaceLow = ExpressiveTokens.AmoledContainer,
+    surfaceHigh = ExpressiveTokens.AmoledCard,
+    surfaceHighest = ExpressiveTokens.AmoledInsetCard
 )
 
 val LightExpressiveColorScheme = ExpressiveColorScheme(
@@ -153,31 +201,42 @@ val LightExpressiveColorScheme = ExpressiveColorScheme(
     line = ExpressiveTokens.LightLine,
     lineAlpha = ExpressiveTokens.LightLineAlpha,
     shadow = ExpressiveTokens.LightShadow,
-    glow = ExpressiveTokens.LightGlow
+    glow = ExpressiveTokens.LightGlow,
+    isAmoled = false,
+    isDark = false,
+    surfaceLowest = Color.White,
+    surfaceLow = Color(0xFFF6F2F5),
+    surfaceHigh = ExpressiveTokens.LightCard,
+    surfaceHighest = ExpressiveTokens.LightInsetCard
 )
 
 val MonochromeAmoledExpressiveColorScheme = ExpressiveColorScheme(
     bg = Color(0xFF000000),
     container = Color(0xFF0A0A0A),
-    card = Color(0xFF121212),
-    insetCard = Color(0xFF060606),
+    card = Color(0xFF141414),
+    insetCard = Color(0xFF1D1D1D),
     accent = Color(0xFFFFFFFF),
     ink = Color(0xFF000000),
     sand = Color(0xFFE0E0E0),
     text = Color(0xFFFFFFFF),
-    muted = Color(0xFF888888),
+    muted = Color(0xFF8E8E8E),
     line = Color(0xFFFFFFFF),
-    lineAlpha = 0.14f,
+    lineAlpha = 0.12f,
     shadow = Color(0x99000000),
     glow = Color.Transparent,
-    isAmoled = true
+    isAmoled = true,
+    isDark = true,
+    surfaceLowest = Color.Black,
+    surfaceLow = Color(0xFF0A0A0A),
+    surfaceHigh = Color(0xFF141414),
+    surfaceHighest = Color(0xFF1E1E1E)
 )
 
 val MonochromeLightExpressiveColorScheme = ExpressiveColorScheme(
     bg = Color(0xFFFFFFFF),
     container = Color(0xFFF5F5F5),
-    card = Color(0xFFEEEEEE),
-    insetCard = Color(0xFFFAFAFA),
+    card = Color(0xFFECECEC),
+    insetCard = Color(0xFFE2E2E2),
     accent = Color(0xFF000000),
     ink = Color(0xFFFFFFFF),
     sand = Color(0xFF333333),
@@ -187,7 +246,12 @@ val MonochromeLightExpressiveColorScheme = ExpressiveColorScheme(
     lineAlpha = 0.12f,
     shadow = Color(0x1F000000),
     glow = Color.Transparent,
-    isAmoled = false
+    isAmoled = false,
+    isDark = false,
+    surfaceLowest = Color.White,
+    surfaceLow = Color(0xFFF7F7F7),
+    surfaceHigh = Color(0xFFECECEC),
+    surfaceHighest = Color(0xFFE2E2E2)
 )
 
 val LocalExpressiveColors = staticCompositionLocalOf { DarkExpressiveColorScheme }

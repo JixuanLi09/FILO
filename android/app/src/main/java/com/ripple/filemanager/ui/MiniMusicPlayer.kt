@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,7 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Forward
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -42,24 +43,18 @@ import com.ripple.filemanager.AppAction
 import com.ripple.filemanager.AppState
 import com.ripple.filemanager.R
 import com.ripple.filemanager.haptics.LocalHaptics
-import com.ripple.filemanager.ui.expressive.CookieIcon
+import com.ripple.filemanager.ui.expressive.ExpressiveMotion
 import com.ripple.filemanager.ui.expressive.ExpressiveSlider
 import com.ripple.filemanager.ui.expressive.ExpressiveTheme
 import com.ripple.filemanager.ui.expressive.ExpressiveTokens
-import com.ripple.filemanager.ui.expressive.pressScale
+import com.ripple.filemanager.ui.expressive.LocalReducedMotion
+import com.ripple.filemanager.ui.expressive.OrionShapes
+import com.ripple.filemanager.ui.expressive.OrionTonalIcon
+import com.ripple.filemanager.ui.expressive.orionSpringClick
+import com.ripple.filemanager.ui.expressive.orionTonal
 import com.ripple.filemanager.ui.theme.LocalAppFont
 import java.util.Locale
 
-/**
- * Revamped Mini Music Player:
- * - Formatted as a collapsed action sheet matching the rest of the expressive app style
- * - Centered grab handle indicating action sheet affordance
- * - Integrated slim playback progress line tracking track progress
- * - Album artwork / Pastel CookieIcon badge
- * - Track title and artist with LocalAppFont
- * - Tactile playback controls: Previous, Play/Pause with accent pill, Next, Expand chevron, Close/Stop
- * - Expandable action sheet panel with interactive scrubber, -10s / +10s scrub chips, and Full Player shortcut
- */
 /** Playback position, provided from MainActivity so only the players redraw on each tick. */
 val LocalAudioPosition = staticCompositionLocalOf<kotlinx.coroutines.flow.StateFlow<Long>> {
     kotlinx.coroutines.flow.MutableStateFlow(0L)
@@ -76,11 +71,14 @@ fun MiniMusicPlayer(
 
     val colors = ExpressiveTheme.colors
     val haptics = LocalHaptics.current
+    val reduced = LocalReducedMotion.current
+    val audioAccent = ExpressiveTokens.categorySemantic("audio")
+    val (audioBg, audioFg) = orionTonal(audioAccent)
 
     var isExpanded by remember { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        animationSpec = if (reduced) snap() else tween(220, easing = FastOutSlowInEasing),
         label = "mini_player_chevron"
     )
 
@@ -90,7 +88,7 @@ fun MiniMusicPlayer(
 
     val animatedProgress by animateFloatAsState(
         targetValue = progressFraction,
-        animationSpec = tween(150),
+        animationSpec = if (reduced) snap() else tween(150),
         label = "mini_player_progress"
     )
 
@@ -98,37 +96,42 @@ fun MiniMusicPlayer(
         state.audioArtworkData?.let { bytes ->
             try {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             }
         }
     }
+
+    val sheetShape = RoundedCornerShape(26.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
                 elevation = 10.dp,
-                shape = RoundedCornerShape(26.dp),
+                shape = sheetShape,
                 ambientColor = Color.Transparent,
                 spotColor = colors.shadow.copy(alpha = 0.28f)
             )
-            .clip(RoundedCornerShape(26.dp))
+            .clip(sheetShape)
             .background(colors.container)
             .border(
                 width = 1.dp,
                 color = colors.line.copy(alpha = colors.lineAlpha),
-                shape = RoundedCornerShape(26.dp)
+                shape = sheetShape
             )
-            .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing))
+            .then(
+                if (reduced) Modifier
+                else Modifier.animateContentSize(animationSpec = ExpressiveMotion.IntSizeSpringSpec)
+            )
     ) {
-        // Centered Action Sheet Grab Handle
+        // Centered Orion Grab Handle
         Box(
             modifier = Modifier
                 .padding(top = 8.dp, bottom = 4.dp)
                 .width(36.dp)
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(CircleShape)
                 .background(colors.muted.copy(alpha = 0.35f))
                 .align(Alignment.CenterHorizontally)
                 .clickable(
@@ -147,7 +150,6 @@ fun MiniMusicPlayer(
                 .padding(start = 14.dp, end = 10.dp, top = 2.dp, bottom = if (isExpanded) 4.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Track Info (Album Art + Title + Artist) - Tapping toggles expand/collapse inline
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -160,7 +162,6 @@ fun MiniMusicPlayer(
                     },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Album Art or Pastel CookieIcon
                 Box(
                     modifier = Modifier.size(44.dp),
                     contentAlignment = Alignment.Center
@@ -172,26 +173,22 @@ fun MiniMusicPlayer(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, colors.line.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(14.dp))
                         )
                     } else {
-                        CookieIcon(
+                        OrionTonalIcon(
                             icon = Icons.Outlined.MusicNote,
-                            bgColor = ExpressiveTokens.categoryPastel("audio"),
-                            iconTint = ExpressiveTokens.OnPastel,
+                            accent = audioAccent,
                             size = 44.dp,
-                            lobes = 8
+                            shape = OrionShapes.Cookie9Shape
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Track title & artist
-                Column(
-                    modifier = Modifier.weight(1f)
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = state.audioTitle.ifEmpty { stringResource(R.string.now_playing) },
                         fontFamily = LocalAppFont.current,
@@ -242,27 +239,19 @@ fun MiniMusicPlayer(
                 // Accent Play/Pause Pill Button
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .pressScale(pressedScale = 0.92f)
-                        .shadow(
-                            elevation = 4.dp,
-                            shape = CircleShape,
-                            ambientColor = Color.Transparent,
-                            spotColor = colors.shadow.copy(alpha = 0.25f)
-                        )
-                        .clip(CircleShape)
-                        .background(colors.accent)
-                        .clickable {
+                        .size(40.dp)
+                        .orionSpringClick(CircleShape, pressedScale = 0.92f) {
                             haptics.tap()
                             onAction(AppAction.ToggleAudioPlayback)
-                        },
+                        }
+                        .background(colors.accent, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (state.isAudioPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = if (state.isAudioPlaying) stringResource(R.string.pause) else stringResource(R.string.play),
                         tint = colors.ink,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
 
@@ -308,7 +297,7 @@ fun MiniMusicPlayer(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = stringResource(R.string.close),
-                        tint = colors.muted.copy(alpha = 0.6f),
+                        tint = colors.muted.copy(alpha = 0.65f),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -344,9 +333,8 @@ fun MiniMusicPlayer(
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
 
-                // Interactive Scrubber Slider
                 var isSeeking by remember { mutableStateOf(false) }
-                var seekPos by remember { mutableStateOf(0f) }
+                var seekPos by remember { mutableFloatStateOf(0f) }
 
                 ExpressiveSlider(
                     value = if (isSeeking) seekPos else audioPosition.toFloat(),
@@ -362,7 +350,6 @@ fun MiniMusicPlayer(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Timestamps Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -387,24 +374,22 @@ fun MiniMusicPlayer(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Quick Action Chips Row (-10s, +10s, Full Player)
+                // Quick Action Pills Row (-10s, +10s, Full Player)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // -10s button
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.card)
-                            .border(1.dp, colors.line.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-                            .clickable {
+                            .orionSpringClick(CircleShape) {
                                 haptics.tap()
                                 val target = (audioPosition - 10000L).coerceAtLeast(0L)
                                 onAction(AppAction.SeekAudio(target))
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .background(colors.card, CircleShape)
+                            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -417,28 +402,26 @@ fun MiniMusicPlayer(
                         Text(
                             text = "-10s",
                             fontFamily = LocalAppFont.current,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = colors.text
                         )
                     }
 
-                    // +10s button
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.card)
-                            .border(1.dp, colors.line.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-                            .clickable {
+                            .orionSpringClick(CircleShape) {
                                 haptics.tap()
                                 val target = (audioPosition + 10000L).coerceAtMost(state.audioDuration)
                                 onAction(AppAction.SeekAudio(target))
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .background(colors.card, CircleShape)
+                            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Forward,
+                            imageVector = Icons.Default.FastForward,
                             contentDescription = null,
                             tint = colors.text,
                             modifier = Modifier.size(14.dp)
@@ -447,7 +430,7 @@ fun MiniMusicPlayer(
                         Text(
                             text = "+10s",
                             fontFamily = LocalAppFont.current,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = colors.text
                         )
@@ -455,23 +438,20 @@ fun MiniMusicPlayer(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    // Full Player Pill Button
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.accent.copy(alpha = 0.18f))
-                            .border(1.dp, colors.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                            .clickable {
+                            .orionSpringClick(CircleShape) {
                                 haptics.tap()
                                 onAction(AppAction.SetShowFullScreenPlayer(true))
                             }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                            .background(audioBg, CircleShape)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.OpenInFull,
                             contentDescription = null,
-                            tint = colors.accent,
+                            tint = audioFg,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -480,12 +460,12 @@ fun MiniMusicPlayer(
                             fontFamily = LocalAppFont.current,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = colors.accent
+                            color = audioFg
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }

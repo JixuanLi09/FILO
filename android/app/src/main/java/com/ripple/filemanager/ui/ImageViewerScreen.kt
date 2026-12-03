@@ -1,44 +1,49 @@
 package com.ripple.filemanager.ui
 
-import androidx.compose.ui.res.stringResource
-import com.ripple.filemanager.R
-import com.ripple.filemanager.ui.expressive.ExpressiveConfirmationSheet
-
 import android.content.Context
 import android.content.Intent
 import android.media.ExifInterface
-import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,26 +51,32 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.ripple.filemanager.AppAction
 import com.ripple.filemanager.FileItem
+import com.ripple.filemanager.R
 import com.ripple.filemanager.haptics.LocalHaptics
-import com.ripple.filemanager.ui.expressive.CookieIcon
-import com.ripple.filemanager.ui.expressive.CookieIconButton
-import com.ripple.filemanager.ui.expressive.CookieShape
+import com.ripple.filemanager.ui.expressive.ExpressiveConfirmationSheet
 import com.ripple.filemanager.ui.expressive.ExpressiveTheme
 import com.ripple.filemanager.ui.expressive.ExpressiveTokens
-import com.ripple.filemanager.ui.expressive.pressScale
+import com.ripple.filemanager.ui.expressive.LocalReducedMotion
+import com.ripple.filemanager.ui.expressive.OrionShapes
+import com.ripple.filemanager.ui.expressive.OrionTonalIcon
+import com.ripple.filemanager.ui.expressive.orionSpringClick
 import com.ripple.filemanager.ui.theme.LocalAppFont
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,42 +91,52 @@ fun ImageViewerScreen(
 ) {
     val colors = ExpressiveTheme.colors
     val haptics = LocalHaptics.current
-
-    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
-        initialPage = initialIndex,
-        pageCount = { files.size }
-    )
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    var isBottomExpanded by remember { mutableStateOf(false) }
+    val reduced = LocalReducedMotion.current
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    BackHandler {
-        if (showDeleteConfirm) {
-            showDeleteConfirm = false
-        } else if (isBottomExpanded) {
-            isBottomExpanded = false
-        } else {
-            onClose()
+    val safeInitial = initialIndex.coerceIn(0, (files.size - 1).coerceAtLeast(0))
+    val pagerState = rememberPagerState(
+        initialPage = safeInitial,
+        pageCount = { files.size }
+    )
+    var showControls by remember { mutableStateOf(true) }
+    var showInfoSheet by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var dismissDragProgress by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(files) {
+        if (files.isEmpty()) onClose()
+    }
+
+    val filmstripState = rememberLazyListState()
+    LaunchedEffect(pagerState.currentPage, files.size) {
+        if (files.size > 1 && pagerState.currentPage in files.indices) {
+            filmstripState.animateScrollToItem((pagerState.currentPage - 2).coerceAtLeast(0))
         }
     }
 
-    // Delete confirmation sheet
-    if (showDeleteConfirm) {
-        val currentFile = files.getOrNull(pagerState.currentPage)
-        val deleteTitle = if (currentFile != null) "Delete \"${currentFile.name}\"?" else "Delete image?"
-        val warningText = stringResource(R.string.delete_warning_undone)
+    BackHandler {
+        when {
+            showDeleteConfirm -> showDeleteConfirm = false
+            showInfoSheet -> showInfoSheet = false
+            !showControls -> showControls = true
+            else -> onClose()
+        }
+    }
+
+    val currentFile = files.getOrNull(pagerState.currentPage)
+
+    if (showDeleteConfirm && currentFile != null) {
         ExpressiveConfirmationSheet(
-            title = deleteTitle,
-            subtitle = warningText,
+            title = "Delete \"${currentFile.name}\"?",
+            subtitle = stringResource(R.string.delete_warning_undone),
             confirmLabel = stringResource(R.string.delete_action),
             cancelLabel = stringResource(R.string.cancel),
             onConfirm = {
                 haptics.delete()
                 showDeleteConfirm = false
-                if (currentFile != null) {
-                    onDeleteClick(currentFile)
-                }
+                onDeleteClick(currentFile)
             },
             onDismissRequest = {
                 haptics.tap()
@@ -124,699 +145,690 @@ fun ImageViewerScreen(
         )
     }
 
-    LaunchedEffect(files) {
-        if (files.isEmpty()) {
-            onClose()
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.bg)
-    ) {
-        val currentFile = files.getOrNull(pagerState.currentPage)
-
-        // ═══ TOP BAR ═══
-        if (currentFile != null) {
-            ExpressiveImageTopBar(
-                file = currentFile,
-                currentIndex = pagerState.currentPage,
-                totalCount = files.size,
-                onBack = onClose
-            )
-        }
-
-        // ═══ IMAGE PAGER ═══
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.Center
-        ) {
-            androidx.compose.foundation.pager.HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 1
-            ) { page ->
-                if (files.isNotEmpty()) {
-                    val file = files[page]
-                    ExpressiveZoomableImage(file = file)
-                }
-            }
-        }
-
-        // ═══ BOTTOM ACTION SHEET ═══
-        if (currentFile != null) {
-            ExpressiveImageBottomSheet(
-                file = currentFile,
-                isExpanded = isBottomExpanded,
-                onToggleExpand = { isBottomExpanded = !isBottomExpanded },
-                onAction = onAction,
-                onDeleteClick = { showDeleteConfirm = true },
-                context = context
-            )
-        }
-    }
-}
-
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Zoomable Image
-// ═══════════════════════════════════════════════════════════════════════════
-
-@Composable
-fun ExpressiveZoomableImage(file: FileItem) {
-    val colors = ExpressiveTheme.colors
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    val backdropAlpha = (1f - dismissDragProgress * 0.55f).coerceIn(0.3f, 1f)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        scale = if (scale > 1f) 1f else 2.5f
-                        offset = Offset.Zero
+            .background(Color(0xFF09090C).copy(alpha = backdropAlpha))
+    ) {
+        // Full-bleed edge-to-edge swipeable gallery pager
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            pageSpacing = 14.dp,
+            beyondViewportPageCount = 1
+        ) { page ->
+            val file = files.getOrNull(page)
+            if (file != null) {
+                AestheticZoomableImage(
+                    file = file,
+                    isCurrentPage = page == pagerState.currentPage,
+                    onSingleTap = { showControls = !showControls },
+                    onDismissDragProgress = { progress ->
+                        dismissDragProgress = progress
+                    },
+                    onDismiss = onClose
+                )
+            }
+        }
+
+        // Top floating translucent header
+        AnimatedVisibility(
+            visible = showControls && currentFile != null && dismissDragProgress < 0.08f,
+            enter = if (reduced) fadeIn() else fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 2 },
+            exit = if (reduced) fadeOut() else fadeOut(tween(150)) + slideOutVertically(tween(180)) { -it / 2 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            if (currentFile != null) {
+                AestheticImageTopBar(
+                    file = currentFile,
+                    currentIndex = pagerState.currentPage,
+                    totalCount = files.size,
+                    onBack = onClose,
+                    onToggleFavorite = {
+                        haptics.tap()
+                        onAction(AppAction.TogglePin(currentFile.path))
+                    },
+                    onShowInfo = {
+                        haptics.tap()
+                        showInfoSheet = true
                     }
                 )
             }
-            .pointerInput(Unit) {
+        }
+
+        // Bottom floating filmstrip + glass pill action dock
+        AnimatedVisibility(
+            visible = showControls && currentFile != null && dismissDragProgress < 0.08f,
+            enter = if (reduced) fadeIn() else fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+            exit = if (reduced) fadeOut() else fadeOut(tween(150)) + slideOutVertically(tween(180)) { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            if (currentFile != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
+                            )
+                        )
+                        .navigationBarsPadding()
+                        .padding(bottom = 14.dp, top = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (files.size > 1) {
+                        LazyRow(
+                            state = filmstripState,
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp)
+                        ) {
+                            itemsIndexed(
+                                items = files,
+                                key = { idx, f -> "img_strip_${idx}_${f.id}" }
+                            ) { idx, item ->
+                                val selected = idx == pagerState.currentPage
+                                val thumbSize by animateDpAsState(
+                                    targetValue = if (selected) 48.dp else 38.dp,
+                                    animationSpec = if (reduced) snap() else tween(180),
+                                    label = "thumb_strip_size"
+                                )
+                                val thumbShape = RoundedCornerShape(if (selected) 12.dp else 9.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(thumbSize)
+                                        .clip(thumbShape)
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .then(
+                                            if (selected) Modifier.border(2.dp, colors.accent, thumbShape)
+                                            else Modifier.border(0.5.dp, Color.White.copy(alpha = 0.22f), thumbShape)
+                                        )
+                                        .clickable {
+                                            haptics.tap()
+                                            coroutineScope.launch {
+                                                pagerState.animateScrollToPage(idx)
+                                            }
+                                        }
+                                ) {
+                                    AsyncImage(
+                                        model = remember(item.path) {
+                                            ImageRequest.Builder(context)
+                                                .data(File(item.path))
+                                                .size(120)
+                                                .allowRgb565(true)
+                                                .crossfade(false)
+                                                .build()
+                                        },
+                                        contentDescription = item.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    AestheticFloatingActionDock(
+                        file = currentFile,
+                        context = context,
+                        onDeleteClick = {
+                            haptics.tap()
+                            showDeleteConfirm = true
+                        }
+                    )
+                }
+            }
+        }
+
+        // Modern EXIF & Details bottom sheet
+        if (showInfoSheet && currentFile != null) {
+            val exifData = remember(currentFile.path) { extractExifData(currentFile.path) }
+            ModalBottomSheet(
+                onDismissRequest = { showInfoSheet = false },
+                containerColor = colors.container,
+                dragHandle = { BottomSheetDefaults.DragHandle(color = colors.muted.copy(alpha = 0.4f)) }
+            ) {
+                AestheticImageDetailsSheetContent(
+                    file = currentFile,
+                    exifData = exifData,
+                    onOpenExternal = {
+                        showInfoSheet = false
+                        openImageExternally(context, currentFile)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AestheticZoomableImage(
+    file: FileItem,
+    isCurrentPage: Boolean,
+    onSingleTap: () -> Unit,
+    onDismissDragProgress: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 145.dp.toPx() }
+
+    var targetScale by remember(file.path) { mutableFloatStateOf(1f) }
+    var offset by remember(file.path) { mutableStateOf(Offset.Zero) }
+    var verticalDragY by remember(file.path) { mutableFloatStateOf(0f) }
+
+    val animatedScale by animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "img_zoom_scale"
+    )
+
+    // Reset zoom smoothly if user swiped away to another page
+    LaunchedEffect(isCurrentPage) {
+        if (!isCurrentPage && targetScale > 1f) {
+            targetScale = 1f
+            offset = Offset.Zero
+        }
+    }
+
+    val dragScale = if (verticalDragY > 0f && targetScale <= 1.02f) {
+        (1f - (verticalDragY / (dismissThresholdPx * 3.5f))).coerceIn(0.84f, 1f)
+    } else 1f
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(file.path) {
+                detectTapGestures(
+                    onTap = { onSingleTap() },
+                    onDoubleTap = {
+                        if (targetScale > 1.05f) {
+                            targetScale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            targetScale = 2.5f
+                            offset = Offset.Zero
+                        }
+                    }
+                )
+            }
+            .pointerInput(file.path) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    var isDraggingToDismiss = false
+                    var accumulatedY = 0f
+                    var accumulatedX = 0f
+
                     do {
                         val event = awaitPointerEvent()
-
-                        // Let HorizontalPager handle standard swipes when not zoomed
-                        if (scale == 1f && event.changes.size == 1) {
-                            continue
-                        }
-
+                        val pointerCount = event.changes.count { it.pressed }
                         val zoom = event.calculateZoom()
                         val pan = event.calculatePan()
 
-                        val newScale = (scale * zoom).coerceIn(1f, 5f)
-                        scale = newScale
+                        if (pointerCount >= 2 || targetScale > 1.02f || zoom != 1f) {
+                            isDraggingToDismiss = false
+                            verticalDragY = 0f
+                            onDismissDragProgress(0f)
 
-                        if (scale > 1f) {
-                            val maxPanX = (scale - 1) * size.width.toFloat() / 2
-                            val maxPanY = (scale - 1) * size.height.toFloat() / 2
-                            offset = Offset(
-                                x = (offset.x + pan.x * scale).coerceIn(-maxPanX, maxPanX),
-                                y = (offset.y + pan.y * scale).coerceIn(-maxPanY, maxPanY)
-                            )
-                            event.changes.forEach {
-                                if (it.positionChanged()) it.consume()
+                            val newScale = (targetScale * zoom).coerceIn(1f, 5f)
+                            targetScale = newScale
+
+                            if (newScale > 1.02f) {
+                                val maxPanX = (newScale - 1f) * size.width.toFloat() / 2f
+                                val maxPanY = (newScale - 1f) * size.height.toFloat() / 2f
+                                offset = Offset(
+                                    x = (offset.x + pan.x).coerceIn(-maxPanX, maxPanX),
+                                    y = (offset.y + pan.y).coerceIn(-maxPanY, maxPanY)
+                                )
+                                event.changes.forEach {
+                                    if (it.positionChanged()) it.consume()
+                                }
+                            } else {
+                                offset = Offset.Zero
                             }
-                        } else {
-                            offset = Offset.Zero
+                        } else if (pointerCount == 1) {
+                            accumulatedX += pan.x
+                            accumulatedY += pan.y
+                            if (!isDraggingToDismiss && accumulatedY > 28f && accumulatedY > abs(accumulatedX) * 1.45f) {
+                                isDraggingToDismiss = true
+                            }
+                            if (isDraggingToDismiss) {
+                                verticalDragY = (verticalDragY + pan.y).coerceAtLeast(0f)
+                                onDismissDragProgress((verticalDragY / dismissThresholdPx).coerceIn(0f, 1f))
+                                event.changes.forEach {
+                                    if (it.positionChanged()) it.consume()
+                                }
+                            }
                         }
                     } while (event.changes.any { it.pressed })
+
+                    if (isDraggingToDismiss) {
+                        if (verticalDragY >= dismissThresholdPx) {
+                            onDismissDragProgress(0f)
+                            onDismiss()
+                        } else {
+                            verticalDragY = 0f
+                            onDismissDragProgress(0f)
+                        }
+                    }
                 }
             },
         contentAlignment = Alignment.Center
     ) {
-        // Soft card container behind the image
-        Box(
-            modifier = Modifier
-                .fillMaxSize(0.90f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(colors.container.copy(alpha = 0.35f))
-                .border(
-                    1.dp,
-                    colors.line.copy(alpha = colors.lineAlpha),
-                    RoundedCornerShape(20.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            AsyncImage(
-                model = File(file.path),
-                contentDescription = file.name,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        translationX = offset.x,
-                        translationY = offset.y
-                    ),
-                contentScale = ContentScale.Fit
-            )
+        val model = remember(file.path, file.thumbnailLink) {
+            when {
+                file.path.isNotEmpty() -> File(file.path)
+                file.thumbnailLink != null -> file.thumbnailLink
+                else -> null
+            }
         }
+        val effectiveScale = animatedScale * dragScale
+        AsyncImage(
+            model = remember(model) {
+                ImageRequest.Builder(context)
+                    .data(model)
+                    .crossfade(false)
+                    .build()
+            },
+            contentDescription = file.name,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = effectiveScale
+                    scaleY = effectiveScale
+                    translationX = offset.x
+                    translationY = offset.y + verticalDragY
+                }
+        )
     }
 }
 
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Expressive Top Bar
-// ═══════════════════════════════════════════════════════════════════════════
-
 @Composable
-fun ExpressiveImageTopBar(
+private fun AestheticImageTopBar(
     file: FileItem,
     currentIndex: Int,
     totalCount: Int,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onShowInfo: () -> Unit
 ) {
     val colors = ExpressiveTheme.colors
-    val haptics = LocalHaptics.current
+    val sizeFormatted = remember(file.path, file.sizeBytes) {
+        formatSize(File(file.path).length().takeIf { it > 0L } ?: file.sizeBytes)
+    }
 
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.bg)
-            .statusBarsPadding()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Back button — cookie icon
-            CookieIconButton(
-                onClick = {
-                    haptics.tap()
-                    onBack()
-                },
-                icon = Icons.AutoMirrored.Filled.ArrowBack,
-                bgColor = colors.card,
-                iconTint = colors.text,
-                description = "Back",
-                size = 42.dp,
-                iconSize = 20.dp,
-                lobes = 8
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.76f), Color.Transparent)
+                )
             )
-
-            // Filename — centered title
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = file.name,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = LocalAppFont.current,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${currentIndex + 1} of $totalCount",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Normal,
-                    fontFamily = LocalAppFont.current,
-                    color = colors.muted
-                )
-            }
-
-            // Image counter badge — pastel coral cookie
-            CookieIcon(
-                icon = Icons.Outlined.Image,
-                bgColor = ExpressiveTokens.PastelCoral,
-                iconTint = ExpressiveTokens.OnPastel,
-                size = 42.dp,
-                lobes = 8
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .orionSpringClick(CircleShape) { onBack() }
+                .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
             )
         }
 
-        // Slim progress rule showing position in gallery
-        val progress = if (totalCount > 1) {
-            (currentIndex.toFloat() / (totalCount - 1).coerceAtLeast(1))
-        } else 1f
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 14.dp)
+        ) {
+            Text(
+                text = file.name,
+                fontFamily = LocalAppFont.current,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(1.dp))
+            Text(
+                text = "${currentIndex + 1} of $totalCount · $sizeFormatted",
+                fontFamily = LocalAppFont.current,
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.72f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        val isFav = file.isPinned
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .orionSpringClick(CircleShape) { onToggleFavorite() }
+                .background(
+                    if (isFav) colors.accent else Color.White.copy(alpha = 0.14f),
+                    CircleShape
+                )
+                .border(
+                    1.dp,
+                    if (isFav) colors.accent else Color.White.copy(alpha = 0.16f),
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                contentDescription = if (isFav) "Unfavorite" else "Favorite",
+                tint = if (isFav) colors.ink else Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
 
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(3.dp)
-                .clip(RoundedCornerShape(1.5.dp))
-                .background(colors.container)
+                .size(40.dp)
+                .orionSpringClick(CircleShape) { onShowInfo() }
+                .background(Color.White.copy(alpha = 0.14f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(1.5.dp))
-                    .background(colors.accent)
+            Icon(
+                imageVector = Icons.Outlined.Info,
+                contentDescription = "Details",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
             )
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Expressive Bottom Action Sheet
-// ═══════════════════════════════════════════════════════════════════════════
-
 @Composable
-fun ExpressiveImageBottomSheet(
+private fun AestheticFloatingActionDock(
     file: FileItem,
-    isExpanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onAction: (AppAction) -> Unit,
-    onDeleteClick: () -> Unit,
-    context: Context
+    context: Context,
+    onDeleteClick: () -> Unit
 ) {
-    val colors = ExpressiveTheme.colors
     val haptics = LocalHaptics.current
-    val exifData = remember(file) { extractExifData(file.path) }
-    val sizeFormatted = formatSize(File(file.path).length())
 
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "img_sheet_chevron"
-    )
-
-    Column(
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = Color(0xFF16161B).copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 16.dp,
-                shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
-                ambientColor = Color.Transparent,
-                spotColor = colors.shadow.copy(alpha = 0.25f)
-            )
-            .clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
-            .background(colors.container)
-            .border(
-                1.dp,
-                colors.line.copy(alpha = colors.lineAlpha),
-                RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
-            )
-            .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing))
-            .navigationBarsPadding()
-            .padding(top = 10.dp, bottom = if (isExpanded) 16.dp else 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 18.dp)
     ) {
-        // ── Grab handle ──
-        Box(
-            modifier = Modifier
-                .padding(bottom = 8.dp)
-                .width(40.dp)
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(colors.muted.copy(alpha = 0.4f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    haptics.tap()
-                    onToggleExpand()
-                }
-        )
-
-        // ── Header row: CookieIcon + filename + subtitle + chevron ──
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Image category pastel icon
-            CookieIcon(
-                icon = Icons.Outlined.Image,
-                bgColor = ExpressiveTokens.PastelCoral,
-                iconTint = ExpressiveTokens.OnPastel,
-                size = 46.dp,
-                lobes = 8
-            )
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        haptics.tap()
-                        onToggleExpand()
-                    }
-            ) {
-                Text(
-                    text = file.name,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = LocalAppFont.current,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                val dim = exifData.dimensions ?: "—"
-                Text(
-                    text = "$sizeFormatted · $dim",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal,
-                    fontFamily = LocalAppFont.current,
-                    color = colors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Chevron toggle
-            CookieIconButton(
-                onClick = {
-                    haptics.tap()
-                    onToggleExpand()
-                },
-                icon = Icons.Default.KeyboardArrowUp,
-                bgColor = colors.card,
-                iconTint = colors.text,
-                description = if (isExpanded) "Collapse" else "Expand",
-                size = 36.dp,
-                iconSize = 20.dp,
-                modifier = Modifier.rotate(chevronRotation),
-                lobes = 8
-            )
-        }
-
-        // ── Action cards row (always visible) ──
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Share
-            ImageActionCard(
+            DockActionButton(
                 icon = Icons.Outlined.Share,
                 label = "Share",
                 onClick = {
-                    val uri = androidx.core.content.FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        File(file.path)
-                    )
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "image/*"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Share Image"))
+                    haptics.tap()
+                    try {
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            File(file.path)
+                        )
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/*"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share Image"))
+                    } catch (_: Exception) {}
                 }
             )
 
-            // Edit
-            ImageActionCard(
+            DockActionButton(
                 icon = Icons.Outlined.Edit,
                 label = "Edit",
                 onClick = {
-                    val uri = androidx.core.content.FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        File(file.path)
-                    )
-                    val intent = Intent(Intent.ACTION_EDIT).apply {
-                        setDataAndType(uri, "image/*")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
+                    haptics.tap()
                     try {
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            File(file.path)
+                        )
+                        val intent = Intent(Intent.ACTION_EDIT).apply {
+                            setDataAndType(uri, "image/*")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
                         context.startActivity(Intent.createChooser(intent, "Edit Image"))
                     } catch (_: Exception) {}
                 }
             )
 
-            // Favourite
-            val isFav = file.isPinned
-            ImageActionCard(
-                icon = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                label = if (isFav) "Unfav" else "Fav",
-                isHighlight = isFav,
-                onClick = { onAction(AppAction.TogglePin(file.path)) }
-            )
-
-            // Set as wallpaper
-            ImageActionCard(
+            DockActionButton(
                 icon = Icons.Outlined.Wallpaper,
-                label = "Wallpaper",
+                label = "Set as",
                 onClick = {
-                    val uri = androidx.core.content.FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        File(file.path)
-                    )
-                    val intent = Intent(Intent.ACTION_ATTACH_DATA).apply {
-                        setDataAndType(uri, "image/*")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        putExtra("mimeType", "image/*")
-                    }
+                    haptics.tap()
                     try {
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            File(file.path)
+                        )
+                        val intent = Intent(Intent.ACTION_ATTACH_DATA).apply {
+                            setDataAndType(uri, "image/*")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            putExtra("mimeType", "image/*")
+                        }
                         context.startActivity(Intent.createChooser(intent, "Set as"))
                     } catch (_: Exception) {}
                 }
             )
 
-            // Delete
-            ImageActionCard(
+            DockActionButton(
+                icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                label = "Open",
+                onClick = {
+                    haptics.tap()
+                    openImageExternally(context, file)
+                }
+            )
+
+            DockActionButton(
                 icon = Icons.Outlined.Delete,
                 label = "Delete",
-                isDestructive = true,
+                tint = ExpressiveTokens.OrionRose,
                 onClick = onDeleteClick
             )
-        }
-
-        // ── Expandable details panel ──
-        AnimatedVisibility(
-            visible = isExpanded,
-            enter = expandVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeIn(animationSpec = tween(180)),
-            exit = shrinkVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeOut(animationSpec = tween(150))
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Spacer(modifier = Modifier.height(14.dp))
-
-                ExpressiveImageDetailsCard(file = file, exifData = exifData)
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // "Open in Gallery" pill button
-                val interactionSource = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .height(44.dp)
-                        .pressScale(pressedScale = 0.96f, interactionSource = interactionSource)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(colors.accent)
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null
-                        ) {
-                            haptics.tap()
-                            val uri = androidx.core.content.FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                File(file.path)
-                            )
-                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(uri, "image/*")
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            try {
-                                context.startActivity(Intent.createChooser(intent, "Open with"))
-                            } catch (_: Exception) {}
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.OpenInNew,
-                            contentDescription = null,
-                            tint = colors.ink,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Open in Gallery",
-                            fontFamily = LocalAppFont.current,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.ink
-                        )
-                    }
-                }
-            }
         }
     }
 }
 
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Image Action Card (matching SelectionActionCard from ExpressiveSelectionBar)
-// ═══════════════════════════════════════════════════════════════════════════
-
 @Composable
-private fun ImageActionCard(
+private fun DockActionButton(
     icon: ImageVector,
     label: String,
-    isDestructive: Boolean = false,
-    isHighlight: Boolean = false,
+    tint: Color = Color.White,
     onClick: () -> Unit
 ) {
-    val colors = ExpressiveTheme.colors
-    val haptics = LocalHaptics.current
-
-    val containerBg = when {
-        isDestructive -> colors.accent.copy(alpha = 0.12f)
-        isHighlight -> colors.accent
-        else -> colors.card
-    }
-    val contentColor = when {
-        isDestructive -> colors.accent
-        isHighlight -> colors.ink
-        else -> colors.text
-    }
-    val borderColor = when {
-        isDestructive -> colors.accent.copy(alpha = 0.35f)
-        isHighlight -> colors.accent
-        else -> colors.line.copy(alpha = colors.lineAlpha * 2f)
-    }
-
-    val interactionSource = remember { MutableInteractionSource() }
-
     Column(
         modifier = Modifier
-            .width(68.dp)
-            .pressScale(pressedScale = 0.94f, interactionSource = interactionSource)
-            .clip(RoundedCornerShape(16.dp))
-            .background(containerBg)
-            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null
-            ) {
-                haptics.tap()
-                onClick()
-            }
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = contentColor,
-            modifier = Modifier.size(22.dp)
+            tint = tint,
+            modifier = Modifier.size(21.dp)
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
             fontFamily = LocalAppFont.current,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = tint.copy(alpha = 0.92f),
+            maxLines = 1
         )
     }
 }
 
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Expressive Details Card (EXIF, modified date, format, resolution, size)
-// ═══════════════════════════════════════════════════════════════════════════
-
 @Composable
-fun ExpressiveImageDetailsCard(file: FileItem, exifData: ExifData) {
+private fun AestheticImageDetailsSheetContent(
+    file: FileItem,
+    exifData: ExifData,
+    onOpenExternal: () -> Unit
+) {
     val colors = ExpressiveTheme.colors
-    val modifiedFormatted = SimpleDateFormat("MMM dd, yyyy · h:mm a", Locale.getDefault())
-        .format(Date(file.lastModified))
-    val ext = file.name.substringAfterLast('.', "—").uppercase()
-    val sizeFormatted = formatSize(File(file.path).length())
+    val modifiedFormatted = remember(file.lastModified) {
+        SimpleDateFormat("MMM dd, yyyy · h:mm a", Locale.getDefault()).format(Date(file.lastModified))
+    }
+    val ext = remember(file.name) { file.name.substringAfterLast('.', "—").uppercase() }
+    val sizeFormatted = remember(file.path, file.sizeBytes) {
+        formatSize(File(file.path).length().takeIf { it > 0L } ?: file.sizeBytes)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .padding(horizontal = 20.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(colors.card)
-            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(20.dp))
-            .padding(16.dp),
+            .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Row 1: Modified + Format
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            ExpressiveDetailItem(
-                label = "Modified",
-                value = modifiedFormatted,
-                icon = Icons.Outlined.CalendarToday,
-                modifier = Modifier.weight(1f)
-            )
-            ExpressiveDetailItem(
-                label = "Format",
-                value = ext,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OrionTonalIcon(
                 icon = Icons.Outlined.Image,
-                modifier = Modifier.weight(0.6f)
+                accent = ExpressiveTokens.categorySemantic("images"),
+                size = 44.dp,
+                shape = OrionShapes.Cookie6Shape
             )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = file.name,
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "$sizeFormatted · ${exifData.dimensions ?: ext}",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 12.5.sp,
+                    color = colors.muted
+                )
+            }
         }
 
-        // Row 2: Resolution + File size
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(colors.card)
+                .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(20.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            ExpressiveDetailItem(
-                label = "Resolution",
-                value = exifData.dimensions ?: "—",
-                icon = Icons.Outlined.AspectRatio,
-                modifier = Modifier.weight(1f)
-            )
-            ExpressiveDetailItem(
-                label = "Size",
-                value = sizeFormatted,
-                icon = Icons.Outlined.Storage,
-                modifier = Modifier.weight(0.6f)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExpressiveDetailItem(
+                    label = "Modified",
+                    value = modifiedFormatted,
+                    icon = Icons.Outlined.CalendarToday,
+                    modifier = Modifier.weight(1f)
+                )
+                ExpressiveDetailItem(
+                    label = "Format",
+                    value = ext,
+                    icon = Icons.Outlined.Image,
+                    modifier = Modifier.weight(0.6f)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExpressiveDetailItem(
+                    label = "Resolution",
+                    value = exifData.dimensions ?: "—",
+                    icon = Icons.Outlined.AspectRatio,
+                    modifier = Modifier.weight(1f)
+                )
+                ExpressiveDetailItem(
+                    label = "Size",
+                    value = sizeFormatted,
+                    icon = Icons.Outlined.Storage,
+                    modifier = Modifier.weight(0.6f)
+                )
+            }
+            if (exifData.source != null) {
+                ExpressiveDetailItem(
+                    label = "Camera",
+                    value = exifData.source,
+                    icon = Icons.Outlined.CameraAlt,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (exifData.exposure != null) {
+                ExpressiveDetailItem(
+                    label = "Exposure",
+                    value = exifData.exposure,
+                    icon = Icons.Outlined.Camera,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text(
+                text = file.path,
+                fontFamily = LocalAppFont.current,
+                fontSize = 11.5.sp,
+                color = colors.muted.copy(alpha = 0.8f),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        // Row 3: Camera source (if available)
-        val source = exifData.source
-        if (source != null) {
-            ExpressiveDetailItem(
-                label = "Camera",
-                value = source,
-                icon = Icons.Outlined.CameraAlt,
-                modifier = Modifier.fillMaxWidth()
+        Button(
+            onClick = onOpenExternal,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accent,
+                contentColor = colors.ink
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Open in Gallery",
+                fontFamily = LocalAppFont.current,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
             )
         }
-
-        // File path
-        Text(
-            text = file.path,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Normal,
-            fontFamily = LocalAppFont.current,
-            color = colors.muted.copy(alpha = 0.7f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -828,18 +840,12 @@ private fun ExpressiveDetailItem(
     modifier: Modifier = Modifier
 ) {
     val colors = ExpressiveTheme.colors
-
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.muted,
-            modifier = Modifier.size(16.dp)
-        )
+        Icon(icon, contentDescription = null, tint = colors.muted, modifier = Modifier.size(16.dp))
         Column {
             Text(
                 text = label.uppercase(),
@@ -862,76 +868,48 @@ private fun ExpressiveDetailItem(
     }
 }
 
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Retained helpers — LedgerChipButton / LedgerToolbarAction kept for
-//  backward-compat if referenced elsewhere, but no longer used internally
-// ═══════════════════════════════════════════════════════════════════════════
-
-@Composable
-fun LedgerChipButton(
-    icon: ImageVector,
-    iconTint: Color = MaterialTheme.colorScheme.onSurface,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
-    cornerRoundness: Float,
-    onClick: () -> Unit
-) {
-    val haptics = LocalHaptics.current
-    Surface(
-        modifier = Modifier.size(44.dp),
-        shape = getDynamicCornerShape(12f, cornerRoundness),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
-        onClick = { haptics.tap(); onClick() }
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@Composable
-fun LedgerToolbarAction(
-    icon: ImageVector,
-    label: String,
-    iconTint: Color = MaterialTheme.colorScheme.onSurface,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
-    cornerRoundness: Float,
-    onClick: () -> Unit
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        LedgerChipButton(icon = icon, iconTint = iconTint, borderColor = borderColor, cornerRoundness = cornerRoundness, onClick = onClick)
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = label,
-            fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 9.sp,
-            letterSpacing = 0.54.sp
+private fun openImageExternally(context: Context, file: FileItem) {
+    try {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            File(file.path)
         )
-    }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "image/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Open with"))
+    } catch (_: Exception) {}
 }
 
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  Data helpers (unchanged)
-// ═══════════════════════════════════════════════════════════════════════════
-
-data class ExifData(val dimensions: String?, val source: String?)
+data class ExifData(
+    val dimensions: String?,
+    val source: String?,
+    val exposure: String? = null
+)
 
 fun extractExifData(path: String): ExifData {
-    try {
+    return try {
         val exif = ExifInterface(path)
         val width = exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0)
         val length = exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0)
         val make = exif.getAttribute(ExifInterface.TAG_MAKE)
         val model = exif.getAttribute(ExifInterface.TAG_MODEL)
+        val fNumber = exif.getAttribute(ExifInterface.TAG_F_NUMBER)
+        val iso = exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS)
+        val focal = exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH)
 
-        val dims = if (width > 0 && length > 0) "${width}x${length}" else null
+        val dims = if (width > 0 && length > 0) "${width} × ${length}" else null
         val source = if (make != null && model != null) "$make $model" else model ?: make
-
-        return ExifData(dims, source)
-    } catch (e: Exception) {
-        return ExifData(null, null)
+        val expParts = buildList {
+            if (!fNumber.isNullOrBlank()) add("f/$fNumber")
+            if (!iso.isNullOrBlank()) add("ISO $iso")
+            if (!focal.isNullOrBlank()) add("${focal.substringBefore('/') }mm")
+        }
+        val exposure = if (expParts.isNotEmpty()) expParts.joinToString(" · ") else null
+        ExifData(dims, source, exposure)
+    } catch (_: Exception) {
+        ExifData(null, null, null)
     }
 }

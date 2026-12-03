@@ -8,17 +8,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -28,19 +30,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ripple.filemanager.R
-
-import com.ripple.filemanager.ui.theme.OutfitFontFamily
 import com.ripple.filemanager.ui.theme.LocalAppFont
 
-enum class ExpressiveTab(val id: String, val label: String, val icon: ImageVector) {
-    HOME("home", "Home", Icons.Outlined.Home),
-    BROWSE("browse", "Browse", Icons.Outlined.Folder),
-    SEND("send", "Send", Icons.AutoMirrored.Outlined.Send)
+enum class ExpressiveTab(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector
+) {
+    HOME("home", "Home", Icons.Outlined.Home, Icons.Filled.Home),
+    BROWSE("browse", "Browse", Icons.Outlined.Folder, Icons.Filled.Folder),
+    SEND("send", "Send", Icons.AutoMirrored.Outlined.Send, Icons.AutoMirrored.Filled.Send)
 }
 
 /**
- * Floating navigation pill with cookie FAB to the right.
- * Morphs into multi-select action bar when selectionMode is active.
+ * Orion-styled Floating Navigation Pill with scalloped Cookie "+" FAB.
+ * Morphs cleanly into the single-window [ExpressiveSelectionBar] when selecting items.
  */
 @Composable
 fun ExpressiveNavShell(
@@ -59,8 +64,7 @@ fun ExpressiveNavShell(
     onSelectNone: (() -> Unit)? = null,
     onBatchRename: (() -> Unit)? = null,
     isFabExpanded: Boolean = false,
-    onToggleHide: (() -> Unit)? = null,
-    isAllHidden: Boolean = false
+    onMoveToVault: (() -> Unit)? = null
 ) {
     if (isSelectionMode) {
         ExpressiveSelectionBar(
@@ -74,16 +78,11 @@ fun ExpressiveNavShell(
             onCut = onMove,
             onDelete = onDelete,
             modifier = modifier,
-            onToggleHide = onToggleHide,
-            isAllHidden = isAllHidden
+            onMoveToVault = onMoveToVault
         )
     } else {
         val colors = ExpressiveTheme.colors
-        val reduced = ExpressiveMotion.isReducedMotion()
-        var selectedTab by remember { mutableStateOf(activeTab) }
-        LaunchedEffect(activeTab) {
-            selectedTab = activeTab
-        }
+        val reduced = LocalReducedMotion.current
 
         Box(
             modifier = modifier.fillMaxWidth(),
@@ -91,38 +90,37 @@ fun ExpressiveNavShell(
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth(0.75f),
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                // Floating pill with Home, Browse, Send
+                // Floating Orion capsule dock
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .height(60.dp)
                         .shadow(
-                            elevation = 8.dp,
-                            shape = RoundedCornerShape(30.dp),
+                            elevation = 12.dp,
+                            shape = CircleShape,
                             ambientColor = Color.Transparent,
-                            spotColor = colors.shadow.copy(alpha = 0.25f)
+                            spotColor = colors.shadow.copy(alpha = 0.28f)
                         )
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(colors.insetCard)
-                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(30.dp))
-                        .padding(horizontal = 4.dp),
+                        .clip(CircleShape)
+                        .background(colors.container)
+                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 1.2f), CircleShape)
+                        .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    ExpressiveTab.values().forEach { tab ->
-                        val isActive = tab == selectedTab
+                    ExpressiveTab.entries.forEach { tab ->
+                        val isActive = tab == activeTab
                         ExpressiveNavTabItem(
                             tab = tab,
                             isActive = isActive,
                             onClick = {
                                 com.ripple.filemanager.ui.TabSwitchLatencyTracker.onTabTap(tab.name)
-                                if (selectedTab != tab) {
-                                    selectedTab = tab
-                                }
                                 onTabSelected(tab)
                             }
                         )
@@ -131,46 +129,46 @@ fun ExpressiveNavShell(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                // Cookie/Icon-shape FAB (60dp matching pill height, accent, "+")
-            val fabShape = rememberIconShape(lobes = 10, amplitude = 0.08f)
-            val fabInteractionSource = remember { MutableInteractionSource() }
-            val fabRotation by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (isFabExpanded) 45f else 0f,
-                animationSpec = if (reduced) androidx.compose.animation.core.snap() else ExpressiveMotion.SpringSpec,
-                label = "fab_rotation"
-            )
-
-            Box(
-                modifier = Modifier
-                    .size(60.dp)
-                    .pressScale(pressedScale = 0.94f, interactionSource = fabInteractionSource)
-                    .shadow(
-                        elevation = 6.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Transparent,
-                        spotColor = colors.shadow.copy(alpha = 0.25f)
-                    )
-                    .clip(fabShape)
-                    .background(colors.accent)
-                    .clickable(
-                        interactionSource = fabInteractionSource,
-                        indication = null,
-                        onClick = onFabClick
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = if (isFabExpanded) "Close" else "Create",
-                    tint = colors.ink,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .graphicsLayer { rotationZ = fabRotation }
+                // Scalloped Cookie "+" FAB paired with the dock
+                val fabShape = rememberIconShape(lobes = 10, amplitude = 0.08f)
+                val fabInteractionSource = remember { MutableInteractionSource() }
+                val fabRotationState = animateFloatAsState(
+                    targetValue = if (isFabExpanded) 45f else 0f,
+                    animationSpec = if (reduced) snap() else ExpressiveMotion.SpringSpec,
+                    label = "fab_rotation"
                 )
+
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .pressScale(pressedScale = 0.93f, interactionSource = fabInteractionSource)
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.Transparent,
+                            spotColor = colors.shadow.copy(alpha = 0.28f)
+                        )
+                        .clip(fabShape)
+                        .background(colors.accent)
+                        .clickable(
+                            interactionSource = fabInteractionSource,
+                            indication = null,
+                            onClick = onFabClick
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = if (isFabExpanded) "Close" else "Create",
+                        tint = colors.ink,
+                        modifier = Modifier
+                            .size(25.dp)
+                            .graphicsLayer { rotationZ = fabRotationState.value }
+                    )
+                }
             }
         }
     }
-}
 }
 
 @Composable
@@ -180,18 +178,18 @@ private fun ExpressiveNavTabItem(
     onClick: () -> Unit
 ) {
     val colors = ExpressiveTheme.colors
-    val reduced = ExpressiveMotion.isReducedMotion()
+    val reduced = LocalReducedMotion.current
     val interactionSource = remember { MutableInteractionSource() }
 
-    val tabBgColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (isActive) colors.card else Color.Transparent,
-        animationSpec = if (reduced) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+    val tabBgColorState = animateColorAsState(
+        targetValue = if (isActive) colors.insetCard else Color.Transparent,
+        animationSpec = if (reduced) snap() else ExpressiveMotion.ColorTween,
         label = "tab_bg_color"
     )
 
-    val iconTint by androidx.compose.animation.animateColorAsState(
+    val iconTint by animateColorAsState(
         targetValue = if (isActive) colors.text else colors.muted,
-        animationSpec = if (reduced) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        animationSpec = if (reduced) snap() else ExpressiveMotion.ColorTween,
         label = "tab_icon_tint"
     )
 
@@ -204,14 +202,14 @@ private fun ExpressiveNavTabItem(
     Box(
         modifier = Modifier
             .height(46.dp)
-            .clip(RoundedCornerShape(23.dp))
-            .background(tabBgColor)
+            .clip(CircleShape)
+            .drawBehind { drawRect(tabBgColorState.value) }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = if (isActive) 12.dp else 10.dp),
+            .padding(horizontal = if (isActive) 14.dp else 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -219,24 +217,28 @@ private fun ExpressiveNavTabItem(
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(
-                imageVector = tab.icon,
+                imageVector = if (isActive) tab.selectedIcon else tab.icon,
                 contentDescription = tabLabel,
                 tint = iconTint,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 visible = isActive,
-                enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(140)) +
-                        androidx.compose.animation.expandHorizontally(animationSpec = androidx.compose.animation.core.tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
-                exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(80)) +
-                       androidx.compose.animation.shrinkHorizontally(animationSpec = androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                enter = if (reduced) fadeIn(snap()) else (
+                    fadeIn(animationSpec = tween(180, easing = ExpressiveMotion.EmphasizedEasing)) +
+                    expandHorizontally(animationSpec = tween(220, easing = ExpressiveMotion.EmphasizedEasing))
+                ),
+                exit = if (reduced) fadeOut(snap()) else (
+                    fadeOut(animationSpec = tween(120, easing = LinearEasing)) +
+                    shrinkHorizontally(animationSpec = tween(180, easing = ExpressiveMotion.EmphasizedEasing))
+                )
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = tabLabel,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         fontFamily = LocalAppFont.current,
                         color = colors.text,
                         maxLines = 1,

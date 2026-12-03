@@ -116,7 +116,7 @@
     <string name="scanning_progress">ESCANEANDO...</string>
     <string name="path_label">CAMINHO</string>
     <string name="downloading_file">Baixando arquivo...</string>
-    <string name="app_name_title">MFile Manager</string>
+    <string name="app_name_title">Filo</string>
     <string name="app_subtitle">Gerenciador de arquivos expressivo</string>
     <string name="create_action">Criar</string>
     <string name="device_storage_label">Armazenamento do dispositivo</string>
@@ -205,7 +205,7 @@
     <string name="grid_columns_value">%1$d</string>
     <string name="bin_retention_title">Lixeira (%1$d %2$s)</string>
     <string name="bin_retention_desc">Arquivos excluídos após %1$d %2$s</string>
-    <string name="app_name_brand">Ripple Files</string>
+    <string name="app_name_brand">Filo</string>
     <string name="app_tagline">Every file, in flow.</string>
     <string name="developer_name">GokuCruz</string>
     <string name="developer_email">gokulsb009@gmail.com</string>
@@ -216,8 +216,8 @@
     <string name="provider_ftp">FTP</string>
     <string name="provider_sftp">SFTP</string>
     <string name="version_label">Versão %1$s</string>
-    <string name="about_app_title">Sobre o Ripple Files</string>
-    <string name="app_description">Ripple Files é um gerenciador de arquivos moderno, poderoso e com um belo design desenvolvido para Android.</string>
+    <string name="about_app_title">Sobre o Filo</string>
+    <string name="app_description">Filo é um gerenciador de arquivos moderno, poderoso e com um belo design desenvolvido para Android.</string>
     <string name="developer_label">Desenvolvedor</string>
     <string name="lead_developer_title">Desenvolvedor Principal</string>
     <string name="made_with_love">Feito com ❤️ na Índia</string>
@@ -324,8 +324,8 @@
     <string name="add_action">+ Adicionar</string>
     <string name="clear_action">Limpar</string>
     <string name="create_title">Criar</string>
-    <string name="app_name">Ripple Files · Gerenciador de Arquivos</string>
-    <string name="launcher_name">Ripple Files\nGerenciador de Arquivos</string>
+    <string name="app_name">Filo</string>
+    <string name="launcher_name">Filo</string>
     <string name="settings_music_player">Reprodutor de música</string>
     <string name="settings_music_player_desc">Preferências de reprodução e mini reprodutor</string>
     <string name="settings_mini_player_auto_close">Fechar automaticamente após pausa</string>

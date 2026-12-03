@@ -213,7 +213,7 @@ class NearbyShareService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Ripple Nearby Share")
+            .setContentTitle("Filo Nearby Share")
             .setContentText(status)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(isOngoing)

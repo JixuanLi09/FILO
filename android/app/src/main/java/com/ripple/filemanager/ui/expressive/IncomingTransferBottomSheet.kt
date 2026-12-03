@@ -2,9 +2,10 @@ package com.ripple.filemanager.ui.expressive
 
 import android.text.format.Formatter
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,7 +46,7 @@ fun IncomingTransferBottomSheet(
         sheetState = sheetState,
         dragHandle = null,
         containerColor = colors.container,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -55,110 +56,65 @@ fun IncomingTransferBottomSheet(
                 .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            // Drag handle
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 16.dp)
-                    .width(40.dp)
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .width(36.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.muted.copy(alpha = 0.4f))
+                    .clip(CircleShape)
+                    .background(colors.muted.copy(alpha = 0.35f))
                     .align(Alignment.CenterHorizontally)
             )
 
-            // Header Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CookieIcon(
-                    icon = deviceIcon,
-                    bgColor = colors.accent,
-                    iconTint = colors.ink,
-                    size = 48.dp,
-                    lobes = 8
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Incoming Transfer",
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.accent
-                    )
-                    Text(
-                        text = "${request.sender.alias} · ${request.senderIp}",
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 13.sp,
-                        color = colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            OrionSheetTitle(
+                title = "Incoming Transfer",
+                subtitle = "${request.sender.alias} · ${request.senderIp}",
+                icon = deviceIcon,
+                accent = ExpressiveColors.OrionTeal
+            )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Summary Info Card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(colors.card)
-                    .padding(16.dp)
-            ) {
-                Column {
-                    Text(
-                        text = "${request.files.size} file${if (request.files.size > 1) "s" else ""} ($totalSizeFormatted)",
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.text
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Files will be saved to Downloads/RippleReceived",
-                        fontFamily = LocalAppFont.current,
-                        fontSize = 12.sp,
-                        color = colors.muted
-                    )
-                }
-            }
+            OrionInfoCard(
+                icon = Icons.Outlined.Download,
+                title = "${request.files.size} file${if (request.files.size > 1) "s" else ""} ($totalSizeFormatted)",
+                body = "Files will be saved to Downloads/RippleReceived",
+                accent = ExpressiveColors.OrionTeal,
+                modifier = Modifier.padding(horizontal = 24.dp)
+            )
 
-            // File items preview list (up to 4 visible, scrollable if more)
             if (request.files.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 160.dp)
+                        .heightIn(max = 180.dp)
                         .padding(horizontal = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    items(request.files) { file ->
+                    itemsIndexed(request.files) { index, file ->
+                        val shape = orionSegmentedShape(index, request.files.size, outerRadius = 18.dp, innerRadius = 6.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.insetCard)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .clip(shape)
+                                .background(colors.card)
+                                .border(1.dp, colors.line.copy(alpha = colors.lineAlpha * 0.6f), shape)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Description,
                                 contentDescription = null,
                                 tint = colors.muted,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = file.fileName,
                                 fontFamily = LocalAppFont.current,
-                                fontSize = 13.sp,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
                                 color = colors.text,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -168,7 +124,7 @@ fun IncomingTransferBottomSheet(
                             Text(
                                 text = Formatter.formatFileSize(context, file.size),
                                 fontFamily = LocalAppFont.current,
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 color = colors.muted
                             )
                         }
@@ -178,7 +134,6 @@ fun IncomingTransferBottomSheet(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Action Buttons (Decline / Accept)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -192,7 +147,7 @@ fun IncomingTransferBottomSheet(
                         .height(48.dp),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.insetCard,
+                        containerColor = colors.card,
                         contentColor = colors.text
                     )
                 ) {

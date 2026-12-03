@@ -4,17 +4,18 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 sealed class DocumentSource {
     data class Pdf(val file: File) : DocumentSource()
@@ -25,52 +26,156 @@ sealed class DocumentSource {
 
 interface DocumentRenderer : AutoCloseable {
     val pageCount: Int
+    val isPasswordProtected: Boolean get() = false
+    val errorMessage: String? get() = null
+
+    suspend fun getPageAspectRatio(pageIndex: Int): Float = 1f / 1.414f
     suspend fun renderPage(pageIndex: Int, width: Int): Bitmap?
 }
 
-class NativePdfRenderer(private val file: File) : DocumentRenderer {
+class NativePdfRenderer(
+    private val context: Context,
+    private val file: File
+) : DocumentRenderer {
+
+    private val lock = Any()
     private var fileDescriptor: ParcelFileDescriptor? = null
     private var pdfRenderer: PdfRenderer? = null
-    
+    private var decryptedTempFile: File? = null
+    private var closed = false
+
+    private val aspectRatioCache = ConcurrentHashMap<Int, Float>()
+
+    override var isPasswordProtected: Boolean = false
+        private set
+
+    override var errorMessage: String? = null
+        private set
+
     init {
-        try {
-            fileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            pdfRenderer = PdfRenderer(fileDescriptor!!)
-        } catch (e: Exception) {
-            e.printStackTrace()
+        openFile(file)
+    }
+
+    private fun openFile(targetFile: File) {
+        synchronized(lock) {
+            try {
+                pdfRenderer?.close()
+                fileDescriptor?.close()
+                pdfRenderer = null
+                fileDescriptor = null
+                aspectRatioCache.clear()
+
+                val pfd = ParcelFileDescriptor.open(targetFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                val renderer = PdfRenderer(pfd)
+                fileDescriptor = pfd
+                pdfRenderer = renderer
+                isPasswordProtected = false
+                errorMessage = null
+            } catch (e: SecurityException) {
+                isPasswordProtected = true
+                errorMessage = "This PDF is password protected."
+            } catch (e: Exception) {
+                val msg = e.message.orEmpty()
+                if (msg.contains("password", ignoreCase = true) ||
+                    msg.contains("cannot create document", ignoreCase = true)
+                ) {
+                    isPasswordProtected = true
+                    errorMessage = "This PDF is password protected."
+                } else {
+                    errorMessage = e.localizedMessage ?: "Unable to open PDF."
+                }
+            }
+        }
+    }
+
+    suspend fun unlockWithPassword(password: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val doc = PDDocument.load(file, password)
+            try {
+                doc.setAllSecurityToBeRemoved(true)
+                val tempFile = File(context.cacheDir, "unlocked_${System.currentTimeMillis()}.pdf")
+                doc.save(tempFile)
+                synchronized(lock) {
+                    decryptedTempFile?.delete()
+                    decryptedTempFile = tempFile
+                }
+                openFile(tempFile)
+                if (pdfRenderer == null) {
+                    throw IllegalStateException(errorMessage ?: "Failed to open unlocked PDF")
+                }
+            } finally {
+                doc.close()
+            }
         }
     }
 
     override val pageCount: Int
-        get() = pdfRenderer?.pageCount ?: 0
+        get() = synchronized(lock) { pdfRenderer?.pageCount ?: 0 }
+
+    override suspend fun getPageAspectRatio(pageIndex: Int): Float = withContext(Dispatchers.IO) {
+        aspectRatioCache[pageIndex]?.let { return@withContext it }
+        synchronized(lock) {
+            if (closed) return@withContext 1f / 1.414f
+            val renderer = pdfRenderer ?: return@withContext 1f / 1.414f
+            if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext 1f / 1.414f
+            try {
+                renderer.openPage(pageIndex).use { page ->
+                    val ratio = if (page.height > 0) {
+                        (page.width.toFloat() / page.height.toFloat()).coerceIn(0.3f, 3.0f)
+                    } else {
+                        1f / 1.414f
+                    }
+                    aspectRatioCache[pageIndex] = ratio
+                    ratio
+                }
+            } catch (_: Exception) {
+                1f / 1.414f
+            }
+        }
+    }
 
     override suspend fun renderPage(pageIndex: Int, width: Int): Bitmap? = withContext(Dispatchers.IO) {
-        val renderer = pdfRenderer ?: return@withContext null
-        if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext null
+        synchronized(lock) {
+            if (closed) return@withContext null
+            val renderer = pdfRenderer ?: return@withContext null
+            if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext null
 
-        synchronized(renderer) {
+            val safeWidth = width.coerceIn(120, 3200)
             try {
-                val page = renderer.openPage(pageIndex)
-                // Calculate height to maintain aspect ratio
-                val height = (width.toFloat() / page.width * page.height).toInt()
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                // Fill with white background
-                val canvas = Canvas(bitmap)
-                canvas.drawColor(Color.WHITE)
-                
-                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                page.close()
-                return@withContext bitmap
+                renderer.openPage(pageIndex).use { page ->
+                    val ratio = if (page.height > 0) {
+                        (page.width.toFloat() / page.height.toFloat()).coerceIn(0.3f, 3.0f)
+                    } else {
+                        1f / 1.414f
+                    }
+                    aspectRatioCache[pageIndex] = ratio
+                    val height = (safeWidth / ratio).toInt().coerceIn(120, 4800)
+                    val bitmap = Bitmap.createBitmap(safeWidth, height, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bitmap)
+                    canvas.drawColor(Color.WHITE)
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bitmap
+                }
+            } catch (e: OutOfMemoryError) {
+                System.gc()
+                null
             } catch (e: Exception) {
                 e.printStackTrace()
-                return@withContext null
+                null
             }
         }
     }
 
     override fun close() {
-        pdfRenderer?.close()
-        fileDescriptor?.close()
+        synchronized(lock) {
+            closed = true
+            try { pdfRenderer?.close() } catch (_: Exception) {}
+            try { fileDescriptor?.close() } catch (_: Exception) {}
+            pdfRenderer = null
+            fileDescriptor = null
+            try { decryptedTempFile?.delete() } catch (_: Exception) {}
+            decryptedTempFile = null
+        }
     }
 }
 
@@ -79,16 +184,13 @@ class SyntheticDocumentRenderer(
     private val file: File,
     private val type: DocumentSource
 ) : DocumentRenderer {
-    
-    // A4 Aspect ratio ~ 1.414
+
     private val PAGE_ASPECT_RATIO = 1.414f
-    
     private var pages: List<CharSequence> = emptyList()
-    
-    // Default synthetic width for rendering (will scale down for thumbnails)
+
     private val RENDER_WIDTH = 1200
     private val RENDER_HEIGHT = (RENDER_WIDTH * PAGE_ASPECT_RATIO).toInt()
-    
+
     private val textPaint = TextPaint().apply {
         isAntiAlias = true
         textSize = 40f
@@ -101,8 +203,6 @@ class SyntheticDocumentRenderer(
     private val contentHeight = RENDER_HEIGHT - (margin * 2)
 
     init {
-        // We load synchronously here just to initialize pageCount
-        // In a real large-scale app, we might paginate asynchronously
         loadAndPaginate()
     }
 
@@ -115,7 +215,7 @@ class SyntheticDocumentRenderer(
         } catch (t: Throwable) {
             "Error loading document: ${t.localizedMessage ?: "Unknown error"}"
         }
-        
+
         if (fullText.isBlank()) {
             pages = listOf("Empty Document")
             return
@@ -123,17 +223,17 @@ class SyntheticDocumentRenderer(
 
         val newPages = mutableListOf<CharSequence>()
         var currentIndex = 0
-        
+
         while (currentIndex < fullText.length) {
             val staticLayout = StaticLayout.Builder.obtain(fullText, currentIndex, fullText.length, textPaint, contentWidth)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(0f, 1.2f)
                 .setIncludePad(false)
                 .build()
-                
+
             var linesToFit = 0
-            var currentHeight = 0
-            
+            var currentHeight: Int
+
             for (i in 0 until staticLayout.lineCount) {
                 currentHeight = staticLayout.getLineBottom(i)
                 if (currentHeight > contentHeight) {
@@ -141,23 +241,22 @@ class SyntheticDocumentRenderer(
                 }
                 linesToFit = i + 1
             }
-            
+
             if (linesToFit <= 0) {
                 linesToFit = 1
             }
-            
+
             val endOffset = staticLayout.getLineEnd(linesToFit - 1)
             if (endOffset > currentIndex) {
                 newPages.add(fullText.subSequence(currentIndex, endOffset))
                 currentIndex = endOffset
             } else {
-                // Safeguard against infinite loop if character does not fit on page
                 val nextAdvance = (currentIndex + 1).coerceAtMost(fullText.length)
                 newPages.add(fullText.subSequence(currentIndex, nextAdvance))
                 currentIndex = nextAdvance
             }
         }
-        
+
         pages = if (newPages.isEmpty()) listOf("Empty Document") else newPages
     }
 
@@ -194,9 +293,9 @@ class SyntheticDocumentRenderer(
     private fun parseDocx(): CharSequence {
         return try {
             java.util.zip.ZipFile(file).use { zip ->
-                val entry = zip.getEntry("word/document.xml") 
+                val entry = zip.getEntry("word/document.xml")
                     ?: return@use "Document structure not recognized (missing word/document.xml)."
-                
+
                 zip.getInputStream(entry).use { inputStream ->
                     val parser = android.util.Xml.newPullParser()
                     parser.setInput(inputStream, "UTF-8")
@@ -239,17 +338,19 @@ class SyntheticDocumentRenderer(
     override val pageCount: Int
         get() = pages.size
 
+    override suspend fun getPageAspectRatio(pageIndex: Int): Float = 1f / PAGE_ASPECT_RATIO
+
     override suspend fun renderPage(pageIndex: Int, width: Int): Bitmap? = withContext(Dispatchers.IO) {
         if (pageIndex < 0 || pageIndex >= pages.size) return@withContext null
 
         val text = pages[pageIndex]
-        
-        val height = (width * PAGE_ASPECT_RATIO).toInt()
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val safeWidth = width.coerceIn(120, 2400)
+        val height = (safeWidth * PAGE_ASPECT_RATIO).toInt()
+        val bitmap = Bitmap.createBitmap(safeWidth, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
 
-        val scale = width.toFloat() / RENDER_WIDTH.toFloat()
+        val scale = safeWidth.toFloat() / RENDER_WIDTH.toFloat()
         canvas.scale(scale, scale)
 
         val staticLayout = StaticLayout.Builder.obtain(text, 0, text.length, textPaint, contentWidth)
@@ -257,14 +358,12 @@ class SyntheticDocumentRenderer(
             .setLineSpacing(0f, 1.2f)
             .setIncludePad(false)
             .build()
-            
+
         canvas.translate(margin.toFloat(), margin.toFloat())
         staticLayout.draw(canvas)
-        
-        return@withContext bitmap
+
+        bitmap
     }
 
-    override fun close() {
-        // Nothing to close
-    }
+    override fun close() {}
 }

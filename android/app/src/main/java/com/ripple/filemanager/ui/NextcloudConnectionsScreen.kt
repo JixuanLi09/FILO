@@ -2,10 +2,9 @@ package com.ripple.filemanager.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
@@ -37,9 +37,7 @@ import com.ripple.filemanager.R
 import com.ripple.filemanager.WebDavState
 import com.ripple.filemanager.data.webdav.WebDavConnection
 import com.ripple.filemanager.data.webdav.buildNextcloudUrl
-import com.ripple.filemanager.ui.expressive.CookieIcon
-import com.ripple.filemanager.ui.expressive.ExpressiveTheme
-import com.ripple.filemanager.ui.expressive.ExpressiveTokens
+import com.ripple.filemanager.ui.expressive.*
 import com.ripple.filemanager.ui.theme.LocalAppFont
 import java.util.UUID
 
@@ -80,7 +78,7 @@ fun NextcloudConnectionsDialog(
             sheetState = sheetState,
             dragHandle = null,
             containerColor = colors.container,
-            shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -90,68 +88,41 @@ fun NextcloudConnectionsDialog(
                     .padding(bottom = 24.dp),
                 horizontalAlignment = Alignment.Start
             ) {
-                // Grab handle centered at top
                 Box(
                     modifier = Modifier
-                        .padding(top = 12.dp, bottom = 16.dp)
-                        .width(40.dp)
+                        .padding(top = 12.dp, bottom = 8.dp)
+                        .width(36.dp)
                         .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(colors.muted.copy(alpha = 0.4f))
+                        .clip(CircleShape)
+                        .background(colors.muted.copy(alpha = 0.35f))
                         .align(Alignment.CenterHorizontally)
                 )
 
-                // Header Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val pastel = ExpressiveTokens.categoryPastel("downloads")
-                    CookieIcon(
-                        icon = Icons.Outlined.CloudSync,
-                        bgColor = pastel,
-                        size = 46.dp,
-                        lobes = 8
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Nextcloud Connections",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = LocalAppFont.current,
-                            color = colors.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${nextcloudConnections.size} saved connections",
-                            fontSize = 13.sp,
-                            fontFamily = LocalAppFont.current,
-                            color = colors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                OrionSheetTitle(
+                    title = "Nextcloud Connections",
+                    subtitle = "${nextcloudConnections.size} saved connections",
+                    icon = Icons.Outlined.CloudSync,
+                    accent = ExpressiveColors.OrionSky
+                )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Saved Connections List
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .heightIn(max = 380.dp)
                         .padding(horizontal = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    items(nextcloudConnections) { conn ->
+                    itemsIndexed(
+                        items = nextcloudConnections,
+                        key = { _, conn -> conn.id }
+                    ) { index, conn ->
                         NextcloudConnectionItem(
                             connection = conn,
+                            index = index,
+                            totalCount = nextcloudConnections.size,
                             isActive = conn.id == state.activeConnectionId,
                             status = state.connectionStatus,
                             onClick = {
@@ -166,7 +137,6 @@ fun NextcloudConnectionsDialog(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Bottom Action Buttons
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -182,7 +152,7 @@ fun NextcloudConnectionsDialog(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.card,
                             contentColor = colors.text
@@ -204,7 +174,7 @@ fun NextcloudConnectionsDialog(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accent,
                             contentColor = colors.ink
@@ -232,32 +202,33 @@ fun NextcloudConnectionItem(
     status: ConnectionStatus,
     onClick: () -> Unit,
     onDelete: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    index: Int = 0,
+    totalCount: Int = 1
 ) {
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
     val colors = ExpressiveTheme.colors
     var showMenu by remember { mutableStateOf(false) }
+    val shape = orionSegmentedShape(index, totalCount, outerRadius = 20.dp, innerRadius = 6.dp)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .orionSpringClick(shape, onClick = onClick)
             .background(colors.card)
-            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), shape)
             .padding(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Outlined.CloudSync,
-                contentDescription = null,
-                tint = if (isActive) colors.accent else colors.muted,
-                modifier = Modifier.size(24.dp)
+            OrionTonalIcon(
+                icon = Icons.Outlined.CloudSync,
+                accent = if (isActive) colors.accent else ExpressiveColors.OrionSky,
+                size = 40.dp
             )
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = connection.displayName,
@@ -285,8 +256,8 @@ fun NextcloudConnectionItem(
                         .clip(CircleShape)
                         .background(
                             when (status) {
-                                ConnectionStatus.Connected -> colors.accent
-                                ConnectionStatus.Error -> MaterialTheme.colorScheme.error
+                                ConnectionStatus.Connected -> ExpressiveColors.OrionGreen
+                                ConnectionStatus.Error -> ExpressiveColors.OrionRose
                                 else -> colors.muted
                             }
                         )
@@ -304,11 +275,13 @@ fun NextcloudConnectionItem(
                 }
                 DropdownMenu(
                     expanded = showMenu,
-                    onDismissRequest = { showMenu = false }
+                    onDismissRequest = { showMenu = false },
+                    containerColor = colors.container,
+                    shape = RoundedCornerShape(18.dp)
                 ) {
                     if (isActive) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.stop_connection), fontFamily = LocalAppFont.current) },
+                            text = { Text(stringResource(R.string.stop_connection), fontFamily = LocalAppFont.current, color = colors.text) },
                             onClick = {
                                 showMenu = false
                                 onStop()
@@ -316,7 +289,7 @@ fun NextcloudConnectionItem(
                         )
                     } else {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.connect_action), fontFamily = LocalAppFont.current) },
+                            text = { Text(stringResource(R.string.connect_action), fontFamily = LocalAppFont.current, color = colors.text) },
                             onClick = {
                                 showMenu = false
                                 onClick()
@@ -324,7 +297,7 @@ fun NextcloudConnectionItem(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.delete_label), color = MaterialTheme.colorScheme.error, fontFamily = LocalAppFont.current) },
+                        text = { Text(stringResource(R.string.delete_label), color = ExpressiveColors.OrionRose, fontFamily = LocalAppFont.current) },
                         onClick = {
                             haptics.delete()
                             showMenu = false
@@ -354,12 +327,23 @@ fun NextcloudFormDialog(
     var passwordVisible by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = colors.card,
+        unfocusedContainerColor = colors.card,
+        focusedBorderColor = colors.accent,
+        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
+        focusedTextColor = colors.text,
+        unfocusedTextColor = colors.text,
+        focusedLabelColor = colors.accent,
+        unfocusedLabelColor = colors.muted
+    )
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = null,
         containerColor = colors.container,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -370,57 +354,25 @@ fun NextcloudFormDialog(
                 .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            // Grab handle centered at top
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 16.dp)
-                    .width(40.dp)
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .width(36.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.muted.copy(alpha = 0.4f))
+                    .clip(CircleShape)
+                    .background(colors.muted.copy(alpha = 0.35f))
                     .align(Alignment.CenterHorizontally)
             )
 
-            // Header Row: Cookie Icon + Title & Subtitle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val pastel = ExpressiveTokens.categoryPastel("downloads")
-                CookieIcon(
-                    icon = Icons.Outlined.CloudSync,
-                    bgColor = pastel,
-                    size = 46.dp,
-                    lobes = 8
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Add Nextcloud",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = LocalAppFont.current,
-                        color = colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Connect to your Nextcloud instance",
-                        fontSize = 13.sp,
-                        fontFamily = LocalAppFont.current,
-                        color = colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            OrionSheetTitle(
+                title = "Add Nextcloud",
+                subtitle = "Connect to your Nextcloud instance",
+                icon = Icons.Outlined.CloudSync,
+                accent = ExpressiveColors.OrionSky
+            )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Scrollable Form Fields
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -432,8 +384,8 @@ fun NextcloudFormDialog(
                 if (error != null) {
                     Text(
                         text = error!!,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 12.sp,
+                        color = ExpressiveColors.OrionRose,
+                        fontSize = 12.5.sp,
                         fontFamily = LocalAppFont.current
                     )
                 }
@@ -445,17 +397,8 @@ fun NextcloudFormDialog(
                     placeholder = { Text("cloud.example.com", fontFamily = LocalAppFont.current, color = colors.muted.copy(alpha = 0.6f)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -464,17 +407,8 @@ fun NextcloudFormDialog(
                     onValueChange = { username = it },
                     label = { Text(stringResource(R.string.username_label), fontFamily = LocalAppFont.current) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -494,40 +428,21 @@ fun NextcloudFormDialog(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.card)
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        text = "Tip: For accounts with 2FA, use an app password.\nGenerate one at Settings \u2192 Security \u2192 Devices & sessions.",
-                        fontSize = 12.sp,
-                        fontFamily = LocalAppFont.current,
-                        color = colors.muted,
-                        lineHeight = 16.sp
-                    )
-                }
+                OrionInfoCard(
+                    icon = Icons.Outlined.Info,
+                    title = "App password tip",
+                    body = "For accounts with 2FA, generate an app password under Settings → Security → Devices & sessions.",
+                    accent = ExpressiveColors.OrionSky
+                )
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Two side-by-side pill buttons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -543,7 +458,7 @@ fun NextcloudFormDialog(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.card,
                         contentColor = colors.text
@@ -579,7 +494,7 @@ fun NextcloudFormDialog(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.ink

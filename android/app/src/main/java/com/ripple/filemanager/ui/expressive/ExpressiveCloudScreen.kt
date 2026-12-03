@@ -1,43 +1,38 @@
 package com.ripple.filemanager.ui.expressive
 
-import androidx.compose.animation.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.stringResource
-import com.ripple.filemanager.R
 import com.ripple.filemanager.AppAction
 import com.ripple.filemanager.AppState
 import com.ripple.filemanager.FileItem
@@ -56,10 +51,10 @@ data class CloudConnection(
 )
 
 /**
- * Expressive Cloud Screen:
- * - When no connections: displays "Add storage" options.
- * - When connected: swipeable title area switching between connected accounts,
- *   with the related files displayed below.
+ * Orion-styled Cloud & NAS Screen:
+ * - Disconnected: OrionEmptyState + OrionShapes.BlobPolygons 4x2 provider grid
+ * - Connected: Hero tonal account banner with swipe switching, pagination pills,
+ *   disconnect pill, BrowseBreadcrumbs, OrionChoicePill controls, and segmented list / 24dp grid.
  */
 @Composable
 fun ExpressiveCloudScreen(
@@ -86,7 +81,6 @@ fun ExpressiveCloudScreen(
     var showFilterSheet by remember { mutableStateOf(false) }
     var showLogoutConfirmForConn by remember { mutableStateOf<CloudConnection?>(null) }
 
-    // Build the list of active/authenticated cloud connections
     val activeConnections = remember(
         state.isGoogleDriveAuthenticated,
         state.googleDriveAccountEmail,
@@ -192,19 +186,17 @@ fun ExpressiveCloudScreen(
         list
     }
 
-    // Determine currently active connection index matching state.location
     val currentConnectionIndex = remember(state.location, activeConnections) {
         val idx = activeConnections.indexOfFirst { conn ->
             state.location == conn.rootLocation ||
-            state.location.startsWith("${conn.id}:") ||
-            (conn.id == "drive" && state.location.startsWith("drive")) ||
-            (conn.id == "mega" && state.location.startsWith("mega")) ||
-            (conn.id == "dropbox" && state.location.startsWith("dropbox"))
+                state.location.startsWith("${conn.id}:") ||
+                (conn.id == "drive" && state.location.startsWith("drive")) ||
+                (conn.id == "mega" && state.location.startsWith("mega")) ||
+                (conn.id == "dropbox" && state.location.startsWith("dropbox"))
         }
         if (idx >= 0) idx else 0
     }
 
-    // When on "cloud" and connections exist, automatically route to the first connection
     LaunchedEffect(activeConnections, state.location) {
         if (state.location == "cloud" && activeConnections.isNotEmpty()) {
             onAction(AppAction.SetLocation(activeConnections[0].rootLocation))
@@ -212,95 +204,84 @@ fun ExpressiveCloudScreen(
     }
 
     if (activeConnections.isEmpty()) {
-        // Empty state: No connections yet
         LazyColumn(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            modifier = modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(bottom = 130.dp)
         ) {
-            item {
+            item(key = "cloud_header") {
                 ExpressiveScreenHeader(
-                    title = "Cloud",
-                    subtitle = "Connected storage",
+                    title = "Cloud & NAS",
+                    subtitle = "Remote drives and network shares",
                     leftIcon = Icons.Default.Menu,
                     onLeftClick = onMenuClick,
                     leftDescription = "Open menu",
-                    rightIcon = Icons.Outlined.Delete,
-                    onRightClick = onTrashClick,
-                    rightDescription = "Open trash",
-                    showSearch = false
+                    rightAction = {
+                        OrionSettingsAndTrashActions(
+                            onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
+                            onTrashClick = onTrashClick,
+                            trashBadgeCount = state.trashFiles.size
+                        )
+                    },
+                    showSearch = false,
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
 
-            item {
-                SectionTitle(title = "Connected")
+            item(key = "cloud_empty") {
+                OrionEmptyState(
+                    icon = Icons.Outlined.CloudQueue,
+                    title = "No cloud or NAS connected",
+                    body = "Link a cloud drive or local network server below to browse and transfer seamlessly.",
+                    accent = ExpressiveTokens.OrionSky
+                )
             }
 
-            item {
-                SectionContainer {
-                    InnerCard {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "No cloud providers or servers connected yet.\nTap an option below to connect.",
-                                fontSize = 13.sp,
-                                color = colors.muted,
-                                textAlign = TextAlign.Center
-                            )
+            item(key = "add_storage_title") {
+                OrionSectionHeader(
+                    title = "Add storage",
+                    subtitle = "Tap a provider to sign in or configure"
+                )
+            }
+
+            item(key = "add_storage_grid") {
+                val providers = listOf(
+                    AddStorageOption("Mega", Icons.Outlined.Cloud, "archives", 0, onConnectMega),
+                    AddStorageOption("Dropbox", Icons.Outlined.Cloud, "videos", 1, onConnectDropbox),
+                    AddStorageOption("Nextcloud", Icons.Outlined.CloudSync, "downloads", 2, onConnectNextcloud),
+                    AddStorageOption("WebDAV", Icons.Outlined.Http, "docs", 3, onConnectWebDav),
+                    AddStorageOption("SFTP", Icons.Outlined.Security, "apps", 4, onConnectSftp),
+                    AddStorageOption("FTP", Icons.Outlined.FolderShared, "audio", 5, onConnectFtp),
+                    AddStorageOption("SMB", Icons.Outlined.Dns, "large", 6, onConnectSmb),
+                    AddStorageOption("Google", Icons.Outlined.Cloud, "images", 0, onConnectGoogleDrive)
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(colors.container)
+                        .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(26.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        providers.take(4).forEach { p ->
+                            AddStorageTile(option = p, modifier = Modifier.weight(1f))
                         }
                     }
-                }
-            }
-
-            item {
-                SectionTitle(title = "Add storage")
-            }
-
-            item {
-                SectionContainer {
-                    val providers = listOf(
-                        AddStorageOption("Mega", Icons.Outlined.Cloud, "archives", onConnectMega),
-                        AddStorageOption("Dropbox", Icons.Outlined.Cloud, "videos", onConnectDropbox),
-                        AddStorageOption("Nextcloud", Icons.Outlined.CloudSync, "downloads", onConnectNextcloud),
-                        AddStorageOption("WebDAV", Icons.Outlined.Http, "docs", onConnectWebDav),
-                        AddStorageOption("SFTP", Icons.Outlined.Security, "apps", onConnectSftp),
-                        AddStorageOption("FTP", Icons.Outlined.FolderShared, "audio", onConnectFtp),
-                        AddStorageOption("SMB", Icons.Outlined.Dns, "large", onConnectSmb),
-                        AddStorageOption("Google", Icons.Outlined.Cloud, "images", onConnectGoogleDrive)
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            providers.take(4).forEach { p ->
-                                AddStorageTile(option = p, modifier = Modifier.weight(1f))
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            providers.drop(4).take(4).forEach { p ->
-                                AddStorageTile(option = p, modifier = Modifier.weight(1f))
-                            }
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        providers.drop(4).take(4).forEach { p ->
+                            AddStorageTile(option = p, modifier = Modifier.weight(1f))
                         }
                     }
                 }
             }
         }
     } else {
-        // Active connections present: Render swipeable header with related files below
         val activeConn = activeConnections.getOrElse(currentConnectionIndex) { activeConnections[0] }
         val isAtRoot = state.location == activeConn.rootLocation
-
         var dragOffset by remember { mutableFloatStateOf(0f) }
         val density = LocalDensity.current
         val swipeThresholdPx = with(density) { 36.dp.toPx() }
@@ -309,165 +290,150 @@ fun ExpressiveCloudScreen(
             val safeIndex = (targetIndex + activeConnections.size) % activeConnections.size
             if (safeIndex != currentConnectionIndex) {
                 haptics.tap()
-                val targetConn = activeConnections[safeIndex]
-                onAction(AppAction.SetLocation(targetConn.rootLocation))
+                onAction(AppAction.SetLocation(activeConnections[safeIndex].rootLocation))
             }
         }
 
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp)
-        ) {
-            // Expressive Swipeable Header
-            Row(
+        val connSemantic = ExpressiveTokens.categorySemantic(activeConn.category)
+        val (heroBg, heroFg) = orionTonal(connSemantic)
+
+        Column(modifier = modifier.fillMaxSize()) {
+            // Top bar
+            ExpressiveScreenHeader(
+                title = "Cloud & NAS",
+                subtitle = "${activeConnections.size} connected",
+                leftIcon = if (!isAtRoot) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Menu,
+                onLeftClick = {
+                    if (!isAtRoot) {
+                        if (state.location.startsWith("drive") || state.location.startsWith("mega") || state.location.startsWith("dropbox")) {
+                            onAction(AppAction.NavigateBackInDrive)
+                        } else if (state.location.contains("/")) {
+                            val parent = state.location.substringBeforeLast("/")
+                            onAction(AppAction.SetLocation(parent.ifEmpty { activeConn.rootLocation }))
+                        } else {
+                            onAction(AppAction.SetLocation(activeConn.rootLocation))
+                        }
+                    } else {
+                        onMenuClick()
+                    }
+                },
+                leftDescription = if (!isAtRoot) "Navigate back" else "Open menu",
+                rightAction = {
+                    OrionSettingsAndTrashActions(
+                        onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
+                        onTrashClick = onTrashClick,
+                        trashBadgeCount = state.trashFiles.size
+                    )
+                },
+                showSearch = false,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+
+            // Orion Swipeable Hero Connection Banner
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Left Action: Back if in subfolder, otherwise Menu
-                if (!isAtRoot) {
-                    CookieIconButton(
-                        onClick = {
-                            if (state.location.startsWith("drive") || state.location.startsWith("mega") || state.location.startsWith("dropbox")) {
-                                onAction(AppAction.NavigateBackInDrive)
-                            } else if (state.location.contains("/")) {
-                                val parent = state.location.substringBeforeLast("/")
-                                onAction(AppAction.SetLocation(parent.ifEmpty { activeConn.rootLocation }))
-                            } else {
-                                onAction(AppAction.SetLocation(activeConn.rootLocation))
-                            }
-                        },
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        bgColor = colors.card,
-                        description = "Navigate back",
-                        iconTint = colors.text,
-                        size = 46.dp,
-                        iconSize = 24.dp,
-                        lobes = 8
-                    )
-                } else {
-                    CookieIconButton(
-                        onClick = onMenuClick,
-                        icon = Icons.Default.Menu,
-                        bgColor = colors.card,
-                        description = "Open menu",
-                        iconTint = colors.text,
-                        size = 46.dp,
-                        iconSize = 24.dp,
-                        lobes = 8
-                    )
-                }
-
-                // Center Title Area: Swipeable left and right to switch connections
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp)
-                        .pointerInput(activeConnections.size, currentConnectionIndex) {
-                            if (activeConnections.size > 1) {
-                                detectHorizontalDragGestures(
-                                    onDragEnd = {
-                                        if (dragOffset < -swipeThresholdPx) {
-                                            switchConnection(currentConnectionIndex + 1)
-                                        } else if (dragOffset > swipeThresholdPx) {
-                                            switchConnection(currentConnectionIndex - 1)
-                                        }
-                                        dragOffset = 0f
-                                    },
-                                    onDragCancel = { dragOffset = 0f },
-                                    onHorizontalDrag = { _, dragAmount ->
-                                        dragOffset += dragAmount
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(heroBg)
+                    .pointerInput(activeConnections.size, currentConnectionIndex) {
+                        if (activeConnections.size > 1) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    if (dragOffset < -swipeThresholdPx) {
+                                        switchConnection(currentConnectionIndex + 1)
+                                    } else if (dragOffset > swipeThresholdPx) {
+                                        switchConnection(currentConnectionIndex - 1)
                                     }
-                                )
-                            }
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    val titleText = activeConn.name
-                    val titleFontSize = when {
-                        titleText.length > 16 -> 24.sp
-                        titleText.length > 12 -> 28.sp
-                        titleText.length > 8 -> 32.sp
-                        else -> 36.sp
+                                    dragOffset = 0f
+                                },
+                                onDragCancel = { dragOffset = 0f },
+                                onHorizontalDrag = { _, dragAmount -> dragOffset += dragAmount }
+                            )
+                        }
                     }
+                    .padding(16.dp)
+            ) {
+                OrionSpinner(
+                    polygon = OrionShapes.Cookie12Sided,
+                    color = heroFg.copy(alpha = 0.08f),
+                    size = 116.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 22.dp, y = 26.dp)
+                )
 
+                Column {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .background(heroFg.copy(alpha = 0.15f), OrionShapes.Cookie9Shape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(activeConn.icon, contentDescription = null, tint = heroFg, modifier = Modifier.size(21.dp))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeConn.name,
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = heroFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = activeConn.accountInfo.ifEmpty { "Connected storage" },
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 12.5.sp,
+                                color = heroFg.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
                         if (activeConnections.size > 1) {
                             IconButton(
                                 onClick = { switchConnection(currentConnectionIndex - 1) },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.ChevronLeft,
-                                    contentDescription = "Previous connection",
-                                    tint = colors.muted.copy(alpha = 0.8f),
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous", tint = heroFg)
                             }
-                            Spacer(modifier = Modifier.width(2.dp))
-                        }
-
-                        Text(
-                            text = titleText,
-                            fontSize = titleFontSize,
-                            fontWeight = FontWeight.ExtraLight,
-                            fontFamily = LocalAppFont.current,
-                            color = colors.text,
-                            letterSpacing = (-0.6).sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-
-                        if (activeConnections.size > 1) {
-                            Spacer(modifier = Modifier.width(2.dp))
                             IconButton(
                                 onClick = { switchConnection(currentConnectionIndex + 1) },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = "Next connection",
-                                    tint = colors.muted.copy(alpha = 0.8f),
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                Icon(Icons.Default.ChevronRight, contentDescription = "Next", tint = heroFg)
                             }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(heroFg.copy(alpha = 0.14f))
+                                .clickable {
+                                    haptics.tap()
+                                    showLogoutConfirmForConn = activeConn
+                                }
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Disconnect",
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = heroFg
+                            )
                         }
                     }
 
-                    val subtitleText = activeConn.accountInfo.ifEmpty { "Connected storage" }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                haptics.tap()
-                                showLogoutConfirmForConn = activeConn
-                            }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = subtitleText,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Normal,
-                            fontFamily = LocalAppFont.current,
-                            color = colors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
-                    // Pagination indicator dots
                     if (activeConnections.size > 1) {
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -476,119 +442,64 @@ fun ExpressiveCloudScreen(
                                 val isSelected = index == currentConnectionIndex
                                 Box(
                                     modifier = Modifier
-                                        .height(4.dp)
-                                        .width(if (isSelected) 18.dp else 5.dp)
+                                        .height(5.dp)
+                                        .width(if (isSelected) 20.dp else 6.dp)
                                         .clip(CircleShape)
-                                        .background(if (isSelected) colors.accent else colors.muted.copy(alpha = 0.35f))
+                                        .background(if (isSelected) heroFg else heroFg.copy(alpha = 0.35f))
                                         .clickable { switchConnection(index) }
                                 )
                             }
                         }
                     }
                 }
-
-                // Right Action: Trash
-                CookieIconButton(
-                    onClick = onTrashClick,
-                    icon = Icons.Outlined.Delete,
-                    bgColor = colors.card,
-                    description = "Open trash",
-                    iconTint = colors.text,
-                    size = 46.dp,
-                    iconSize = 24.dp,
-                    lobes = 8
-                )
             }
 
-            // Breadcrumbs for subfolder navigation within cloud connection
+            Spacer(modifier = Modifier.height(10.dp))
+
             if (!isAtRoot) {
-                BrowseBreadcrumbs(
-                    currentLocation = state.location,
-                    rootPath = activeConn.rootLocation,
-                    onNavigate = { onAction(AppAction.SetLocation(it)) }
-                )
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    BrowseBreadcrumbs(
+                        currentLocation = state.location,
+                        rootPath = activeConn.rootLocation,
+                        storageName = activeConn.name,
+                        onNavigate = { onAction(AppAction.SetLocation(it)) }
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // Controls row: Sort, Filter, ViewMode
+            // Controls bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ExpressiveChip(
-                        label = "Sort: ${state.sortMode.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                        selected = false,
-                        icon = Icons.Outlined.Sort,
-                        onClick = { showSortSheet = true }
-                    )
-                    ExpressiveChip(
-                        label = if (state.filter == "all") "Filter" else state.filter.replaceFirstChar { it.uppercase() },
-                        selected = state.filter != "all",
-                        icon = Icons.Outlined.FilterList,
-                        onClick = { showFilterSheet = true }
-                    )
-                }
-
-                // View Mode Toggle (List / Grid)
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.card)
-                        .padding(2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { onAction(AppAction.SetListMode(true)) },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.ViewList,
-                            contentDescription = "List view",
-                            tint = if (state.isListMode) colors.accent else colors.muted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onAction(AppAction.SetListMode(false)) },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.GridView,
-                            contentDescription = "Grid view",
-                            tint = if (!state.isListMode) colors.accent else colors.muted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                OrionChoicePill(
+                    selected = state.sortMode != com.ripple.filemanager.SortMode.ALPHABETICAL,
+                    label = state.sortMode.name.lowercase().replaceFirstChar { it.uppercase() },
+                    icon = Icons.AutoMirrored.Outlined.Sort,
+                    onClick = { showSortSheet = true }
+                )
+                OrionChoicePill(
+                    selected = state.filter != "all",
+                    label = if (state.filter == "all") "Filter" else state.filter.replaceFirstChar { it.uppercase() },
+                    icon = Icons.Outlined.FilterList,
+                    onClick = { showFilterSheet = true }
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                OrionFilterIconButton(
+                    icon = if (state.isListMode) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
+                    contentDescription = "Toggle view",
+                    onClick = { onAction(AppAction.ToggleViewMode) }
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Related Files Display
             if (state.isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(
-                            color = colors.accent,
-                            modifier = Modifier.size(36.dp),
-                            strokeWidth = 3.dp
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text("Loading files...", fontSize = 13.sp, color = colors.muted)
-                    }
-                }
+                OrionListSkeleton(rows = 6)
             } else if (state.files.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -596,72 +507,64 @@ fun ExpressiveCloudScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(bottom = 60.dp)
-                    ) {
-                        CookieIcon(
-                            icon = Icons.Outlined.FolderOpen,
-                            bgColor = colors.card,
-                            iconTint = colors.muted,
-                            size = 64.dp,
-                            lobes = 8
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "This folder is empty",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.text
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "No files in ${activeConn.name}",
-                            fontSize = 12.sp,
-                            color = colors.muted
+                    OrionEmptyState(
+                        icon = Icons.Outlined.FolderOpen,
+                        title = "This folder is empty",
+                        body = "No files in ${activeConn.name}",
+                        accent = connSemantic
+                    )
+                }
+            } else if (state.isListMode) {
+                val totalCount = state.files.size
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    contentPadding = PaddingValues(bottom = 130.dp)
+                ) {
+                    itemsIndexed(
+                        items = state.files,
+                        key = { _, f -> f.id },
+                        contentType = { _, f -> if (f.type == "folder") "cloud_folder" else "cloud_file" }
+                    ) { index, file ->
+                        BrowseListRow(
+                            file = file,
+                            isSelected = state.selectedFiles.contains(file.id),
+                            onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
+                            onClick = { onFileClick(file) },
+                            onMenuClick = { onFileMenuClick(file) },
+                            index = index,
+                            totalCount = totalCount
                         )
                     }
                 }
             } else {
-                if (state.isListMode) {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 130.dp)
-                    ) {
-                        items(state.files, key = { it.id }) { file ->
-                            BrowseListRow(
-                                file = file,
-                                isSelected = state.selectedFiles.contains(file.id),
-                                onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
-                                onClick = { onFileClick(file) },
-                                onMenuClick = { onFileMenuClick(file) }
-                            )
-                        }
-                    }
-                } else {
-                    val columns = state.gridColumns.coerceIn(2, 4)
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(columns),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 130.dp)
-                    ) {
-                        items(state.files, key = { it.id }) { file ->
-                            BrowseGridCard(
-                                file = file,
-                                isSelected = state.selectedFiles.contains(file.id),
-                                onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
-                                onClick = { onFileClick(file) },
-                                onMenuClick = { onFileMenuClick(file) },
-                                columns = columns
-                            )
-                        }
+                val columns = state.gridColumns.coerceIn(2, 4)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 130.dp)
+                ) {
+                    items(
+                        items = state.files,
+                        key = { it.id },
+                        contentType = { if (it.type == "folder") "cloud_grid_folder" else "cloud_grid_file" }
+                    ) { file ->
+                        BrowseGridCard(
+                            file = file,
+                            isSelected = state.selectedFiles.contains(file.id),
+                            onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
+                            onClick = { onFileClick(file) },
+                            onMenuClick = { onFileMenuClick(file) },
+                            columns = columns
+                        )
                     }
                 }
             }
@@ -704,12 +607,8 @@ fun ExpressiveCloudScreen(
                         onLogoutGoogleDrive()
                         onAction(AppAction.SetGoogleDriveAuthStatus(false, null))
                     }
-                    connToDisconnect.id == "mega" -> {
-                        onAction(AppAction.SetMegaAuthStatus(false, null, null))
-                    }
-                    connToDisconnect.id == "dropbox" -> {
-                        onAction(AppAction.SetDropboxAuthStatus(false, null))
-                    }
+                    connToDisconnect.id == "mega" -> onAction(AppAction.SetMegaAuthStatus(false, null, null))
+                    connToDisconnect.id == "dropbox" -> onAction(AppAction.SetDropboxAuthStatus(false, null))
                     connToDisconnect.id.startsWith("smb_") -> {
                         val smbId = connToDisconnect.id.removePrefix("smb_")
                         onAction(AppAction.SmbAction.DeleteConnection(smbId))
@@ -734,9 +633,7 @@ fun ExpressiveCloudScreen(
                 showLogoutConfirmForConn = null
                 onAction(AppAction.SetLocation("cloud"))
             },
-            onDismissRequest = {
-                showLogoutConfirmForConn = null
-            }
+            onDismissRequest = { showLogoutConfirmForConn = null }
         )
     }
 }
@@ -745,6 +642,7 @@ private data class AddStorageOption(
     val name: String,
     val icon: ImageVector,
     val pastelKey: String,
+    val polygonIdx: Int,
     val onClick: () -> Unit
 )
 
@@ -754,29 +652,35 @@ private fun AddStorageTile(
     modifier: Modifier = Modifier
 ) {
     val colors = ExpressiveTheme.colors
-    val pastel = ExpressiveTokens.categoryPastel(option.pastelKey)
+    val semantic = ExpressiveTokens.categorySemantic(option.pastelKey)
+    val (bg, fg) = orionTonal(semantic)
+    val shape = remember(option.polygonIdx) {
+        OrionShapes.shapeOf(OrionShapes.BlobPolygons[option.polygonIdx % OrionShapes.BlobPolygons.size])
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = option.onClick
-            )
-            .padding(4.dp)
+            .orionSpringClick(RoundedCornerShape(18.dp), onClick = option.onClick)
+            .padding(vertical = 8.dp, horizontal = 4.dp)
     ) {
-        CookieIcon(
-            icon = option.icon,
-            bgColor = pastel,
-            size = 52.dp,
-            lobes = cookieLobesForName(option.name)
-        )
-        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .background(bg, shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = option.icon,
+                contentDescription = option.name,
+                tint = fg,
+                modifier = Modifier.size(25.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = option.name,
-            fontSize = 11.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             fontFamily = LocalAppFont.current,
             color = colors.text,

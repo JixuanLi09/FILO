@@ -3,6 +3,7 @@ package com.ripple.filemanager.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -21,14 +22,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ripple.filemanager.R
 import com.ripple.filemanager.data.ftp.FtpConnection
-import com.ripple.filemanager.ui.expressive.CookieIcon
+import com.ripple.filemanager.ui.expressive.ExpressiveColors
+import com.ripple.filemanager.ui.expressive.ExpressiveSwitch
 import com.ripple.filemanager.ui.expressive.ExpressiveTheme
-import com.ripple.filemanager.ui.expressive.ExpressiveTokens
+import com.ripple.filemanager.ui.expressive.OrionSheetTitle
 import com.ripple.filemanager.ui.theme.LocalAppFont
 import java.util.UUID
 
@@ -50,15 +51,25 @@ fun FtpFormDialog(
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var useFtps by remember { mutableStateOf(false) }
-
     var error by remember { mutableStateOf<String?>(null) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = colors.card,
+        unfocusedContainerColor = colors.card,
+        focusedBorderColor = colors.accent,
+        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
+        focusedTextColor = colors.text,
+        unfocusedTextColor = colors.text,
+        focusedLabelColor = colors.accent,
+        unfocusedLabelColor = colors.muted
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = null,
         containerColor = colors.container,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -69,57 +80,25 @@ fun FtpFormDialog(
                 .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            // Grab handle centered at top
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 16.dp)
-                    .width(40.dp)
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .width(36.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.muted.copy(alpha = 0.4f))
+                    .clip(CircleShape)
+                    .background(colors.muted.copy(alpha = 0.35f))
                     .align(Alignment.CenterHorizontally)
             )
 
-            // Header Row: Cookie Icon + Title & Subtitle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val pastel = ExpressiveTokens.categoryPastel("audio")
-                CookieIcon(
-                    icon = Icons.Outlined.FolderShared,
-                    bgColor = pastel,
-                    size = 46.dp,
-                    lobes = 8
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.add_ftp_connection_title),
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = LocalAppFont.current,
-                        color = colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Connect to FTP / FTPS server",
-                        fontSize = 13.sp,
-                        fontFamily = LocalAppFont.current,
-                        color = colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            OrionSheetTitle(
+                title = stringResource(R.string.add_ftp_connection_title),
+                subtitle = "Connect to an FTP / FTPS server",
+                icon = Icons.Outlined.FolderShared,
+                accent = ExpressiveColors.OrionTeal
+            )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Scrollable Form Fields
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -131,8 +110,8 @@ fun FtpFormDialog(
                 if (error != null) {
                     Text(
                         text = error!!,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 12.sp,
+                        color = ExpressiveColors.OrionRose,
+                        fontSize = 12.5.sp,
                         fontFamily = LocalAppFont.current
                     )
                 }
@@ -142,17 +121,8 @@ fun FtpFormDialog(
                     onValueChange = { displayName = it },
                     label = { Text(stringResource(R.string.display_name_hint), fontFamily = LocalAppFont.current) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -161,17 +131,8 @@ fun FtpFormDialog(
                     onValueChange = { host = it },
                     label = { Text(stringResource(R.string.host_ip_label), fontFamily = LocalAppFont.current) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -181,17 +142,8 @@ fun FtpFormDialog(
                     label = { Text(stringResource(R.string.port_label), fontFamily = LocalAppFont.current) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -200,17 +152,8 @@ fun FtpFormDialog(
                     onValueChange = { username = it },
                     label = { Text(stringResource(R.string.username_label), fontFamily = LocalAppFont.current) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -230,45 +173,33 @@ fun FtpFormDialog(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.card)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    Switch(
-                        checked = useFtps,
-                        onCheckedChange = { useFtps = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.ink,
-                            checkedTrackColor = colors.accent
-                        )
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = stringResource(R.string.use_ftps_label),
                         fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
                         fontFamily = LocalAppFont.current,
                         color = colors.text
                     )
+                    ExpressiveSwitch(checked = useFtps, onCheckedChange = { useFtps = it })
                 }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Two side-by-side pill buttons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -284,7 +215,7 @@ fun FtpFormDialog(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.card,
                         contentColor = colors.text
@@ -307,7 +238,6 @@ fun FtpFormDialog(
                             return@Button
                         }
                         val portNum = port.toIntOrNull() ?: 21
-
                         val conn = FtpConnection(
                             id = UUID.randomUUID().toString(),
                             displayName = displayName.ifBlank { host },
@@ -322,7 +252,7 @@ fun FtpFormDialog(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.ink

@@ -258,6 +258,14 @@ data class AppState(
     val showTrashScreen: Boolean = false,
     val trashFiles: ImmutableList<FileItem> = persistentListOf(),
     val trashIsLoading: Boolean = false,
+    val showVaultScreen: Boolean = false,
+    val vaultFiles: ImmutableList<FileItem> = persistentListOf(),
+    val vaultIsLoading: Boolean = false,
+    val isAppLockEnabled: Boolean = false,
+    val isAppLocked: Boolean = false,
+    val isBiometricEnabled: Boolean = false,
+    val appLockErrorMessage: String? = null,
+    val isDefaultLockPassword: Boolean = true,
     val cleanerLoading: Boolean = false,
     val cleanerData: CleanerData? = null,
     val currentCleanerCategory: String? = null,
@@ -297,6 +305,7 @@ data class AppState(
     val viewerTextPdf: String = "In-app",
     val viewerMusic: String = "In-app",
     val viewerImage: String = "In-app",
+    val viewerVideo: String = "In-app",
     val pasteLoadingCount: Int? = null,
     val unlockedFileToOpen: FileItem? = null,
     val haptics: HapticsSettings = HapticsSettings(),
@@ -343,7 +352,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = FileRepository(application)
     private var rawFiles: List<FileItem> = emptyList()
     private var loadJob: kotlinx.coroutines.Job? = null
+    private var prefetchJob: kotlinx.coroutines.Job? = null
     private var searchJob: kotlinx.coroutines.Job? = null
+    private val cleanerScanMutex = kotlinx.coroutines.sync.Mutex()
 
     private val prefs = application.getSharedPreferences("sift_prefs", android.content.Context.MODE_PRIVATE)
 
@@ -449,6 +460,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             viewerTextPdf = prefs.getString("viewer_text_pdf", "In-app") ?: "In-app",
             viewerMusic = prefs.getString("viewer_music", "In-app") ?: "In-app",
             viewerImage = prefs.getString("viewer_image", "In-app") ?: "In-app",
+            viewerVideo = prefs.getString("viewer_video", "In-app") ?: "In-app",
+            isBiometricEnabled = prefs.getBoolean("lock_biometric_enabled", false),
+            isAppLockEnabled = prefs.getBoolean("app_lock_enabled", false),
+            isAppLocked = prefs.getBoolean("app_lock_enabled", false),
+            isDefaultLockPassword = repository.isGlobalPasswordDefault(),
             nearbyDeviceName = savedDeviceName,
             nearbyReceivePath = savedReceivePath,
             nearbyAskBeforeReceiving = savedAskBeforeReceiving,
@@ -592,10 +608,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         loadFiles("home")
-        loadRecentFiles()
         viewModelScope.launch(Dispatchers.IO) {
-            kotlinx.coroutines.delay(1000L)
+            preloadCommonFolders()
+            kotlinx.coroutines.delay(2500L)
             scanDeviceForCleaner(showLoading = false)
+        }
+    }
+
+    private suspend fun preloadCommonFolders() {
+        try {
+            val rootDir = Environment.getExternalStorageDirectory()
+            val targets = listOf(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+            ).filter { it.exists() && it.isDirectory }
+            val st = _state.value
+            for (dir in targets) {
+                val path = dir.absolutePath
+                if (_state.value.folderCache.containsKey(path)) continue
+                val fetched = repository.getFiles(path, showHidden = st.showHiddenFiles, skipSort = true)
+                val sorted = applyFiltersAndSort(fetched, st.copy(location = path, filter = "all", query = "")).toImmutableList()
+                _state.update { curr ->
+                    if (curr.folderCache.containsKey(path)) curr
+                    else curr.copy(folderCache = curr.folderCache.put(path, sorted))
+                }
+            }
+            if (!_state.value.folderCache.containsKey(rootDir.absolutePath)) {
+                val fetchedRoot = repository.getFiles(rootDir.absolutePath, showHidden = st.showHiddenFiles, skipSort = true)
+                val sortedRoot = applyFiltersAndSort(fetchedRoot, st.copy(location = rootDir.absolutePath, filter = "all", query = "")).toImmutableList()
+                _state.update { curr ->
+                    if (curr.folderCache.containsKey(rootDir.absolutePath)) curr
+                    else curr.copy(folderCache = curr.folderCache.put(rootDir.absolutePath, sortedRoot))
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun prefetchSubfolders(items: List<FileItem>) {
+        prefetchJob?.cancel()
+        val folders = items.asSequence()
+            .filter { it.type == "folder" && it.path.startsWith("/") && !it.isLocked && !it.path.contains("/Android/") }
+            .take(4)
+            .toList()
+        if (folders.isEmpty()) return
+        prefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            val st = _state.value
+            for (folder in folders) {
+                if (_state.value.folderCache.containsKey(folder.path)) continue
+                try {
+                    val fetched = repository.getFiles(folder.path, showHidden = st.showHiddenFiles, skipSort = true)
+                    val sorted = applyFiltersAndSort(fetched, st.copy(location = folder.path, filter = "all", query = "")).toImmutableList()
+                    _state.update { curr ->
+                        curr.copy(folderCache = curr.folderCache.put(folder.path, sorted))
+                    }
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -615,9 +684,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 repository.logRecentAction(path, action)
-                val recent = repository.getFiles("recent")
-                val filtered = recent.filter { _state.value.showHiddenFiles || !it.isHidden }
-                _state.update { it.copy(recentFiles = filtered.toImmutableList()) }
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -654,7 +720,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(hasShizuku = hasShizuku) }
         }
         loadFiles(_state.value.location)
-        loadRecentFiles()
     }
 
     fun refreshShizukuStatus() {
@@ -728,7 +793,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val categoryKey = location.removePrefix("category/")
             repository.getCategoryFiles(categoryKey, _state.value.cleanerData)
         } else {
-            repository.getFiles(location)
+            repository.getFiles(
+                location = location,
+                showHidden = _state.value.showHiddenFiles,
+                skipSort = true
+            )
         }
     }
 
@@ -737,6 +806,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(isLoading = false, files = persistentListOf(), location = location) }
             return
         }
+        prefetchJob?.cancel()
         loadJob?.cancel()
         loadJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val startMs = android.os.SystemClock.elapsedRealtime()
@@ -744,16 +814,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val fetched = fetchFilesForLocation(location)
                 rawFiles = fetched
-                
+
                 val st = _state.value
-                val filtered = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    applyFiltersAndSort(fetched, st)
-                }
+                val filtered = applyFiltersAndSort(fetched, st)
                 val durationMs = android.os.SystemClock.elapsedRealtime() - startMs
                 com.ripple.filemanager.ui.TabSwitchLatencyTracker.onDataFetchEnd(location, fetched.size, durationMs)
-                
-                _state.update { 
-                    val newFiles = filtered.toImmutableList()
+
+                val newFiles = filtered.toImmutableList()
+                _state.update {
                     val rootPath = Environment.getExternalStorageDirectory().absolutePath
                     val newCache = if (it.query.isEmpty()) {
                         var c = it.folderCache.put(location, newFiles)
@@ -762,7 +830,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         c
                     } else it.folderCache
-                    it.copy(isLoading = false, files = newFiles, folderCache = newCache)
+                    val effectiveFiles = if (it.files == newFiles) it.files else newFiles
+                    it.copy(isLoading = false, files = effectiveFiles, folderCache = newCache)
+                }
+
+                if (location.startsWith("/") && _state.value.query.isEmpty()) {
+                    prefetchSubfolders(filtered)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1089,19 +1162,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             cachedCount = cachedFiles.size
         )
 
-        _state.update { 
+        val locationChanged = effectiveLocation != current.location
+        _state.update {
             it.copy(
-                location = effectiveLocation, 
-                currentFolderName = folderName, 
-                driveFolderStack = newStack, 
-                isLoading = cachedFiles.isEmpty(), 
-                files = if (cachedFiles.isNotEmpty()) cachedFiles else it.files,
+                location = effectiveLocation,
+                currentFolderName = folderName,
+                driveFolderStack = newStack,
+                isLoading = cachedFiles.isEmpty(),
+                files = if (cachedFiles.isNotEmpty()) cachedFiles else if (effectiveLocation.startsWith("category/")) persistentListOf() else it.files,
                 lastBrowseLocation = newBrowseLoc,
                 filter = resetFilter,
                 errorMessage = null,
                 storageStates = updatedStorageStates,
-                sdCardPath = it.sdCardPath ?: realSd
-            ) 
+                sdCardPath = it.sdCardPath ?: realSd,
+                selectedFiles = if (locationChanged) persistentSetOf() else it.selectedFiles,
+                isSelectionMode = if (locationChanged) false else it.isSelectionMode
+            )
         }
         if (effectiveLocation == "send") {
             if (!_state.value.isNearbyReceiving) {
@@ -1114,9 +1190,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         loadFiles(effectiveLocation)
-        if (effectiveLocation == "home") {
-            loadRecentFiles()
-        }
     }
 
     fun navigateBackInDrive() {
@@ -1124,7 +1197,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (stack.isNotEmpty()) {
             val (prevLocation, prevName) = stack.last()
             val cachedFiles = _state.value.folderCache[prevLocation] ?: kotlinx.collections.immutable.persistentListOf()
-            _state.update { it.copy(location = prevLocation, currentFolderName = prevName, driveFolderStack = stack.dropLast(1), isLoading = true, files = cachedFiles) }
+            _state.update {
+                it.copy(
+                    location = prevLocation,
+                    currentFolderName = prevName,
+                    driveFolderStack = stack.dropLast(1),
+                    isLoading = cachedFiles.isEmpty(),
+                    files = cachedFiles,
+                    selectedFiles = persistentSetOf(),
+                    isSelectionMode = false
+                )
+            }
             loadFiles(prevLocation)
         } else {
             setLocation("home")
@@ -1294,11 +1377,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun scanDeviceForCleaner(showLoading: Boolean = true) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (showLoading) {
-                _state.update { it.copy(cleanerLoading = true) }
+            if (!showLoading && _state.value.cleanerData != null) return@launch
+            cleanerScanMutex.lock()
+            try {
+                if (!showLoading && _state.value.cleanerData != null) return@launch
+                if (showLoading) {
+                    _state.update { it.copy(cleanerLoading = true) }
+                }
+                val data = repository.scanDeviceForCleaner()
+                _state.update { it.copy(cleanerData = data, cleanerLoading = false) }
+            } finally {
+                cleanerScanMutex.unlock()
             }
-            val data = repository.scanDeviceForCleaner()
-            _state.update { it.copy(cleanerData = data, cleanerLoading = false) }
         }
     }
 
@@ -1452,7 +1542,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectAll(ids: Collection<Int>? = null) {
-        val targetIds = (ids ?: _state.value.files.map { it.id }).toImmutableSet()
+        val current = _state.value
+        val sourceList = if (current.location == "home" && current.files.isEmpty()) current.recentFiles else current.files
+        val targetIds = (ids ?: sourceList.map { it.id }).toImmutableSet()
         _state.update { 
             it.copy(
                 selectedFiles = targetIds,
@@ -1470,14 +1562,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun allSelectableFiles(state: AppState = _state.value): List<FileItem> {
+        return (state.files + state.recentFiles + (state.cleanerData?.let { cd ->
+            cd.documents.files + cd.images.files + cd.videos.files +
+            cd.audio.files + cd.apps.files + cd.archives.files +
+            cd.downloads.files + cd.large.files + cd.duplicates.files + cd.emptyFolders.files
+        } ?: emptyList())).distinctBy { it.id }
+    }
+
     fun deleteSelectedFiles() {
         viewModelScope.launch {
             val selected = _state.value.selectedFiles
-            val allFiles = (_state.value.files + (_state.value.cleanerData?.let { cd ->
-                cd.documents.files + cd.images.files + cd.videos.files +
-                cd.audio.files + cd.apps.files + cd.archives.files +
-                cd.downloads.files + cd.large.files + cd.duplicates.files + cd.emptyFolders.files
-            } ?: emptyList())).distinctBy { it.id }
+            val allFiles = allSelectableFiles()
 
             val pathsToTrash = mutableListOf<String>()
             val pathsToDeletePermanently = mutableListOf<String>()
@@ -1581,6 +1677,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             "Text/PDF" -> "viewer_text_pdf"
             "Music" -> "viewer_music"
             "Image" -> "viewer_image"
+            "Video" -> "viewer_video"
             else -> return
         }
         prefs.edit().putString(key, preference).apply()
@@ -1589,6 +1686,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 "Text/PDF" -> it.copy(viewerTextPdf = preference)
                 "Music" -> it.copy(viewerMusic = preference)
                 "Image" -> it.copy(viewerImage = preference)
+                "Video" -> it.copy(viewerVideo = preference)
                 else -> it
             }
         }
@@ -1727,7 +1825,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val oldName = java.io.File(path).name
                 val newPath = java.io.File(path).parentFile?.absolutePath + "/" + newName
                 repository.logRecentAction(newPath, "Renamed from $oldName")
+                clearSelection()
                 setLocation(_state.value.location) // Refresh the list
+                loadRecentFiles()
             } else {
                 setErrorMessage("Failed to rename file")
             }
@@ -1982,7 +2082,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun batchRenameFiles(baseName: String, extension: String, padding: Int, startNumber: Int, isPrefix: Boolean, numberingStyle: String) {
         viewModelScope.launch {
-            val selectedItems = _state.value.files.filter { _state.value.selectedFiles.contains(it.id) }.sortedBy { it.name }
+            val selectedItems = allSelectableFiles().filter { _state.value.selectedFiles.contains(it.id) }.sortedBy { it.name }
             var currentNumber = startNumber
             var anyFailed = false
 
@@ -2479,7 +2579,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setClipboard(action: String) {
         val selectedIds = _state.value.selectedFiles
-        val paths = _state.value.files.filter { it.id in selectedIds }.map { it.path }
+        val paths = allSelectableFiles().filter { it.id in selectedIds }.map { it.path }
         _state.update { it.copy(clipboardPaths = paths.toImmutableList(), 
             clipboardAction = action, 
             selectedFiles = persistentSetOf(),
@@ -2867,6 +2967,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         setLocation(path, folderName)
                     }
                 }
+                AuthReason.OPEN_VAULT -> {
+                    _state.update { it.copy(showVaultScreen = true) }
+                    loadVaultFiles()
+                }
             }
             cancelAuth()
         }
@@ -2877,16 +2981,136 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val currentHash = repository.getGlobalPasswordHash()
             if (currentHash == repository.hashPassword(oldPassword)) {
                 repository.setGlobalPasswordHash(repository.hashPassword(newPassword))
-                _state.value = _state.value.copy(securitySettingsErrorMessage = null)
+                _state.update {
+                    it.copy(
+                        securitySettingsErrorMessage = null,
+                        isDefaultLockPassword = false
+                    )
+                }
                 _snackbarMessage.emit("Password updated successfully")
             } else {
-                _state.value = _state.value.copy(securitySettingsErrorMessage = "Old password is wrong")
+                _state.update { it.copy(securitySettingsErrorMessage = "Old password is wrong") }
             }
         }
     }
 
     fun setBiometricEnabled(enabled: Boolean) {
         repository.setBiometricEnabled(enabled)
+        _state.update { it.copy(isBiometricEnabled = enabled) }
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        repository.setAppLockEnabled(enabled)
+        _state.update {
+            it.copy(
+                isAppLockEnabled = enabled,
+                isAppLocked = if (!enabled) false else it.isAppLocked,
+                appLockErrorMessage = null
+            )
+        }
+    }
+
+    fun lockAppIfEnabled() {
+        if (_state.value.isAppLockEnabled && !_state.value.isAppLocked) {
+            _state.update { it.copy(isAppLocked = true, appLockErrorMessage = null) }
+        }
+    }
+
+    fun unlockApp(password: String?) {
+        if (password == null) {
+            _state.update { it.copy(isAppLocked = false, appLockErrorMessage = null) }
+            return
+        }
+        val currentHash = repository.getGlobalPasswordHash()
+        if (currentHash == repository.hashPassword(password)) {
+            _state.update { it.copy(isAppLocked = false, appLockErrorMessage = null) }
+        } else {
+            _state.update { it.copy(appLockErrorMessage = "Wrong password, please try again") }
+        }
+    }
+
+    fun requestOpenVault() {
+        requestAuth(AuthReason.OPEN_VAULT, "vault", null, "Vault")
+    }
+
+    fun setVaultScreenVisible(visible: Boolean) {
+        _state.update { it.copy(showVaultScreen = visible) }
+        if (visible) {
+            loadVaultFiles()
+        }
+    }
+
+    fun loadVaultFiles() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(vaultIsLoading = true) }
+            val files = repository.getVaultFiles()
+            _state.update { it.copy(vaultFiles = files.toImmutableList(), vaultIsLoading = false) }
+        }
+    }
+
+    fun moveSelectedToVault() {
+        viewModelScope.launch {
+            val selected = _state.value.selectedFiles
+            if (selected.isEmpty()) return@launch
+            val allFiles = allSelectableFiles()
+            val selectedItems = selected.mapNotNull { id -> allFiles.find { it.id == id } }
+            val localPaths = selectedItems
+                .filter { !it.path.startsWith("drive_id:") && !it.path.startsWith("mega_id:") && !it.path.startsWith("smb_") && !it.path.startsWith("ftp_") && !it.path.startsWith("sftp_") && !it.path.startsWith("webdav_") && !it.path.startsWith("nextcloud_") }
+                .map { it.path }
+
+            if (localPaths.isEmpty()) {
+                _snackbarMessage.emit("Vault only supports local device files")
+                return@launch
+            }
+
+            val movedCount = repository.moveToVault(localPaths)
+            if (movedCount > 0) {
+                val movedSet = localPaths.toSet()
+                _state.update { current ->
+                    val updatedCleaner = current.cleanerData?.removePaths(movedSet)
+                    val updatedFiles = current.files.filterNot { it.path in movedSet }.toImmutableList()
+                    val updatedCache = current.folderCache.mapValues { (_, fileList) ->
+                        fileList.filterNot { it.path in movedSet }.toImmutableList()
+                    }.toPersistentMap()
+                    current.copy(
+                        files = updatedFiles,
+                        cleanerData = updatedCleaner,
+                        folderCache = updatedCache,
+                        selectedFiles = persistentSetOf(),
+                        isSelectionMode = false
+                    )
+                }
+                _snackbarMessage.emit("Moved $movedCount item${if (movedCount > 1) "s" else ""} safely to Vault")
+                loadFiles(_state.value.location)
+                updateStorageStats()
+            } else {
+                _snackbarMessage.emit("Couldn't move selected items to Vault")
+            }
+        }
+    }
+
+    fun restoreVaultFiles(encodedNames: List<String>) {
+        viewModelScope.launch {
+            val restored = repository.restoreFromVault(encodedNames)
+            if (restored > 0) {
+                _snackbarMessage.emit("Restored $restored item${if (restored > 1) "s" else ""} from Vault")
+                _state.update { it.copy(folderCache = persistentMapOf()) }
+                loadFiles(_state.value.location)
+                updateStorageStats()
+            }
+            loadVaultFiles()
+        }
+    }
+
+    fun permanentlyDeleteVaultFiles(encodedNames: List<String>) {
+        viewModelScope.launch {
+            val deleted = repository.permanentlyDeleteVault(encodedNames)
+            if (deleted > 0) {
+                _snackbarMessage.emit("Deleted $deleted item${if (deleted > 1) "s" else ""} from Vault")
+                updateStorageStats()
+            }
+            loadVaultFiles()
+        }
     }
     
     fun toggleHapticsMaster(enabled: Boolean) {

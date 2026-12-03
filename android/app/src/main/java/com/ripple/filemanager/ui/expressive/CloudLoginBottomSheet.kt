@@ -2,6 +2,7 @@ package com.ripple.filemanager.ui.expressive
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -22,21 +23,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ripple.filemanager.R
 import com.ripple.filemanager.ui.theme.LocalAppFont
 
 /**
- * Expressive Bottom Sheet for Cloud Service Logins (Mega, Dropbox, etc.).
- * Matches the design and geometry of ExpressiveConfirmationSheet (the browse delete sheet):
- * - Rounded top corners (34dp)
- * - Container background color
- * - 40x4dp centered grab handle
- * - Outfit typography
- * - Clean text fields with 16dp rounded card shapes
- * - Dual side-by-side pill buttons (48dp height, 24dp rounded)
+ * Orion-styled Bottom Sheet for Cloud Service Logins (Mega, Dropbox, etc.).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,17 +47,29 @@ fun CloudLoginBottomSheet(
     val colors = ExpressiveTheme.colors
     val uriHandler = LocalUriHandler.current
     val focusManager = LocalFocusManager.current
+    val accent = ExpressiveColors.categorySemantic(providerCategory)
 
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = colors.card,
+        unfocusedContainerColor = colors.card,
+        focusedBorderColor = colors.accent,
+        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
+        focusedTextColor = colors.text,
+        unfocusedTextColor = colors.text,
+        focusedLabelColor = colors.accent,
+        unfocusedLabelColor = colors.muted
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         dragHandle = null,
         containerColor = colors.container,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -75,57 +80,25 @@ fun CloudLoginBottomSheet(
                 .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            // Grab handle centered at top
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 16.dp)
-                    .width(40.dp)
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .width(36.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.muted.copy(alpha = 0.4f))
+                    .clip(CircleShape)
+                    .background(colors.muted.copy(alpha = 0.35f))
                     .align(Alignment.CenterHorizontally)
             )
 
-            // Header Row: Cookie Icon + Title & Subtitle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val pastel = ExpressiveTokens.categoryPastel(providerCategory)
-                CookieIcon(
-                    icon = providerIcon,
-                    bgColor = pastel,
-                    size = 46.dp,
-                    lobes = 8
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Sign in to $providerName",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = LocalAppFont.current,
-                        color = colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Enter your credentials to connect",
-                        fontSize = 13.sp,
-                        fontFamily = LocalAppFont.current,
-                        color = colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            OrionSheetTitle(
+                title = "Sign in to $providerName",
+                subtitle = "Enter your credentials to connect",
+                icon = providerIcon,
+                accent = accent
+            )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Text Inputs
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -141,17 +114,8 @@ fun CloudLoginBottomSheet(
                         keyboardType = KeyboardType.Email,
                         imeAction = ImeAction.Next
                     ),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -182,33 +146,23 @@ fun CloudLoginBottomSheet(
                             )
                         }
                     },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 if (!errorMessage.isNullOrBlank()) {
                     Text(
                         text = errorMessage,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 12.sp,
+                        color = ExpressiveColors.OrionRose,
+                        fontSize = 12.5.sp,
                         fontFamily = LocalAppFont.current
                     )
                 }
             }
 
-            // Links: Register and Recovery
             if (registerUrl != null || recoveryUrl != null) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -249,7 +203,6 @@ fun CloudLoginBottomSheet(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Two side-by-side pill buttons matching ExpressiveConfirmationSheet
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -262,7 +215,7 @@ fun CloudLoginBottomSheet(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.card,
                         contentColor = colors.text
@@ -287,7 +240,7 @@ fun CloudLoginBottomSheet(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.ink,

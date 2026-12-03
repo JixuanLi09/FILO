@@ -3,6 +3,7 @@ package com.ripple.filemanager.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -21,14 +22,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ripple.filemanager.R
 import com.ripple.filemanager.data.smb.SmbConnection
-import com.ripple.filemanager.ui.expressive.CookieIcon
+import com.ripple.filemanager.ui.expressive.ExpressiveColors
 import com.ripple.filemanager.ui.expressive.ExpressiveTheme
-import com.ripple.filemanager.ui.expressive.ExpressiveTokens
+import com.ripple.filemanager.ui.expressive.OrionSheetTitle
 import com.ripple.filemanager.ui.theme.LocalAppFont
 import java.util.UUID
 
@@ -51,15 +51,25 @@ fun SmbFormDialog(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-
     var error by remember { mutableStateOf<String?>(null) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = colors.card,
+        unfocusedContainerColor = colors.card,
+        focusedBorderColor = colors.accent,
+        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
+        focusedTextColor = colors.text,
+        unfocusedTextColor = colors.text,
+        focusedLabelColor = colors.accent,
+        unfocusedLabelColor = colors.muted
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = null,
         containerColor = colors.container,
-        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -70,57 +80,25 @@ fun SmbFormDialog(
                 .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            // Grab handle centered at top
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 16.dp)
-                    .width(40.dp)
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .width(36.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.muted.copy(alpha = 0.4f))
+                    .clip(CircleShape)
+                    .background(colors.muted.copy(alpha = 0.35f))
                     .align(Alignment.CenterHorizontally)
             )
 
-            // Header Row: Cookie Icon + Title & Subtitle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val pastel = ExpressiveTokens.categoryPastel("large")
-                CookieIcon(
-                    icon = Icons.Outlined.Dns,
-                    bgColor = pastel,
-                    size = 46.dp,
-                    lobes = 8
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.add_smb_connection_title),
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = LocalAppFont.current,
-                        color = colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Connect to Windows share or NAS",
-                        fontSize = 13.sp,
-                        fontFamily = LocalAppFont.current,
-                        color = colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            OrionSheetTitle(
+                title = stringResource(R.string.add_smb_connection_title),
+                subtitle = "Connect to Windows share or NAS",
+                icon = Icons.Outlined.Dns,
+                accent = ExpressiveColors.OrionBlue
+            )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Scrollable Form Fields
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -132,8 +110,8 @@ fun SmbFormDialog(
                 if (error != null) {
                     Text(
                         text = error!!,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 12.sp,
+                        color = ExpressiveColors.OrionRose,
+                        fontSize = 12.5.sp,
                         fontFamily = LocalAppFont.current
                     )
                 }
@@ -143,17 +121,8 @@ fun SmbFormDialog(
                     onValueChange = { displayName = it },
                     label = { Text(stringResource(R.string.display_name_hint), fontFamily = LocalAppFont.current) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -162,17 +131,8 @@ fun SmbFormDialog(
                     onValueChange = { host = it },
                     label = { Text(stringResource(R.string.host_ip_label), fontFamily = LocalAppFont.current) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -182,17 +142,8 @@ fun SmbFormDialog(
                     label = { Text(stringResource(R.string.port_label), fontFamily = LocalAppFont.current) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -201,17 +152,8 @@ fun SmbFormDialog(
                     onValueChange = { shareName = it },
                     label = { Text(stringResource(R.string.share_name_label), fontFamily = LocalAppFont.current) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -220,17 +162,8 @@ fun SmbFormDialog(
                     onValueChange = { domain = it },
                     label = { Text(stringResource(R.string.domain_optional_label), fontFamily = LocalAppFont.current) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -239,17 +172,8 @@ fun SmbFormDialog(
                     onValueChange = { username = it },
                     label = { Text(stringResource(R.string.username_label), fontFamily = LocalAppFont.current) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -269,24 +193,14 @@ fun SmbFormDialog(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.card,
-                        unfocusedContainerColor = colors.card,
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.line.copy(alpha = colors.lineAlpha),
-                        focusedTextColor = colors.text,
-                        unfocusedTextColor = colors.text,
-                        focusedLabelColor = colors.accent,
-                        unfocusedLabelColor = colors.muted
-                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Two side-by-side pill buttons matching ExpressiveConfirmationSheet
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -302,7 +216,7 @@ fun SmbFormDialog(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.card,
                         contentColor = colors.text
@@ -325,7 +239,6 @@ fun SmbFormDialog(
                             return@Button
                         }
                         val portNum = port.toIntOrNull() ?: 445
-
                         val conn = SmbConnection(
                             id = UUID.randomUUID().toString(),
                             displayName = displayName.ifBlank { host },
@@ -341,7 +254,7 @@ fun SmbFormDialog(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.ink

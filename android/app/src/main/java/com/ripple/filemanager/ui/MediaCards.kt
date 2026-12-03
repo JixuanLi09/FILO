@@ -5,14 +5,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import coil.request.videoFrameMillis
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
@@ -30,20 +32,36 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.request.videoFrameMillis
 import com.ripple.filemanager.FileItem
-import com.ripple.filemanager.ui.theme.LocalSkylineLedgerColors
+import com.ripple.filemanager.ui.expressive.ExpressiveTheme
+import com.ripple.filemanager.ui.expressive.ExpressiveTokens
+import com.ripple.filemanager.ui.expressive.OrionShapes
+import com.ripple.filemanager.ui.expressive.OrionSheetTitle
+import com.ripple.filemanager.ui.expressive.OrionTonalIcon
+import com.ripple.filemanager.ui.expressive.orionTonal
+import com.ripple.filemanager.ui.expressive.pressScale
+import com.ripple.filemanager.ui.theme.LocalAppFont
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 
-@androidx.compose.runtime.Immutable
+@Immutable
 data class MediaFileUiModel(
     val id: Int,
     val path: String,
@@ -64,22 +82,22 @@ data class MediaFileUiModel(
 fun FileItem.toMediaFileUiModel(): MediaFileUiModel {
     val extension = this.name.substringAfterLast('.', "")
     val nameWithoutExt = this.name.substringBeforeLast('.')
-    
+
     val epRegex = Regex("""(S\d+E\d+|E\d+|Track\s*\d+)""", RegexOption.IGNORE_CASE)
     val epMatch = epRegex.find(nameWithoutExt)
-    
+
     val tagRegex = Regex("""(\[.*?\]|\(.*?\)|1080p|720p|4K|WEB-DL|BluRay)""", RegexOption.IGNORE_CASE)
     val tagMatches = tagRegex.findAll(nameWithoutExt).toList()
-    
+
     val episode = epMatch?.value
     val releaseTag = if (tagMatches.isNotEmpty()) tagMatches.joinToString(" ") { it.value } else null
-    
+
     var title = nameWithoutExt
     epMatch?.let { title = title.replace(it.value, "") }
     tagMatches.forEach { title = title.replace(it.value, "") }
     title = title.replace(Regex("""[-_.]+"""), " ").trim()
     if (title.isEmpty()) title = nameWithoutExt
-    
+
     return MediaFileUiModel(
         id = this.id,
         path = this.path,
@@ -98,6 +116,7 @@ fun FileItem.toMediaFileUiModel(): MediaFileUiModel {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaFileListCard(
     file: MediaFileUiModel,
@@ -114,50 +133,46 @@ fun MediaFileListCard(
     onInfoClick: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    val colors = LocalSkylineLedgerColors.current
-    val outerShape = getDynamicCornerShape(16f, cornerRoundness)
-    val chipShape = getDynamicCornerShape(10f, cornerRoundness * 0.6f)
-    
-    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.64f) else MaterialTheme.colorScheme.surface
-    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val colors = ExpressiveTheme.colors
+    val accent = ExpressiveTokens.categorySemantic(file.mediaType)
+    val (_, accentFg) = orionTonal(accent)
+    val outerShape = RoundedCornerShape(22.dp)
+    val thumbShape = RoundedCornerShape(14.dp)
 
-    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    val bgColor = if (isSelected) colors.accent.copy(alpha = 0.14f) else colors.container
+    val borderColor = if (isSelected) colors.accent else colors.line.copy(alpha = colors.lineAlpha)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .shadow(2.dp, outerShape)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .pressScale(pressedScale = 0.98f)
             .clip(outerShape)
             .background(bgColor)
-            .border(if (isSelected) 2.dp else 0.dp, borderColor, outerShape)
+            .border(if (isSelected) 1.5.dp else 1.dp, borderColor, outerShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Thumbnail
             val isAudio = file.mediaType == "audio"
             val isVideo = file.mediaType == "video"
-            val audioBgColor = remember(file.originalFullName) {
-                val hue = (Math.abs(file.originalFullName.hashCode()) % 360).toFloat()
-                Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.4f, 0.7f)))
-            }
-            
+
             Box(
                 modifier = Modifier
-                    .width(72.dp)
-                    .fillMaxHeight()
-                    .aspectRatio(1f)
-                    .clip(chipShape)
-                    .background(if (isAudio) audioBgColor else colors.thumbnailBackground),
+                    .size(64.dp)
+                    .clip(if (isAudio) OrionShapes.Cookie9Shape else thumbShape)
+                    .background(if (isAudio) orionTonal(accent).first else colors.card),
                 contentAlignment = Alignment.Center
             ) {
                 if (!isAudio) {
-                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val context = LocalContext.current
                     val requestBuilder = remember(file.path) {
-                        coil.request.ImageRequest.Builder(context)
-                            .data(file.thumbnailLink ?: java.io.File(file.path))
+                        ImageRequest.Builder(context)
+                            .data(file.thumbnailLink ?: File(file.path))
                             .apply {
                                 if (isVideo) {
                                     videoFrameMillis(1000)
@@ -166,12 +181,12 @@ fun MediaFileListCard(
                             .build()
                     }
 
-                    coil.compose.AsyncImage(
+                    AsyncImage(
                         model = requestBuilder,
                         imageLoader = imageLoader,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                        contentScale = ContentScale.Crop
                     )
                 }
 
@@ -179,115 +194,152 @@ fun MediaFileListCard(
                     Icon(
                         imageVector = if (isVideo) Icons.Filled.PlayArrow else Icons.Filled.MusicNote,
                         contentDescription = "Play",
-                        tint = if (isAudio) Color.White else colors.textPrimary,
-                        modifier = Modifier.size(32.dp).background(if (isAudio) Color.Transparent else Color.Black.copy(alpha = 0.3f), CircleShape).clip(CircleShape).padding(4.dp)
+                        tint = if (isAudio) accentFg else Color.White,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(if (isAudio) Color.Transparent else Color.Black.copy(alpha = 0.45f))
+                            .padding(4.dp)
                     )
                 }
-                
+
                 if (file.duration != null && file.duration.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 4.dp)
-                            .background(colors.chipBackground.copy(alpha = 0.8f), chipShape)
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .clip(CircleShape)
+                            .background(colors.container.copy(alpha = 0.88f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = file.duration,
-                            fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                            fontSize = 8.sp,
-                            color = colors.amberAccent
+                            fontFamily = LocalAppFont.current,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 8.5.sp,
+                            color = colors.text
                         )
                     }
                 }
             }
-            
+
             Spacer(modifier = Modifier.width(12.dp))
-            
-            // Content
+
             Column(
-                modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 2.dp),
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     text = file.title,
-                    fontFamily = com.ripple.filemanager.ui.theme.FrauncesFontFamily,
-                    color = colors.textPrimary,
-                    fontSize = 16.sp,
+                    fontFamily = LocalAppFont.current,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.text,
+                    fontSize = 15.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                
+
                 if (file.episodeTrackName != null) {
                     Text(
                         text = file.episodeTrackName,
-                        fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                        color = colors.amberAccent,
-                        fontSize = 11.sp,
+                        fontFamily = LocalAppFont.current,
+                        fontWeight = FontWeight.Medium,
+                        color = accentFg,
+                        fontSize = 11.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                
+
                 if (file.releaseTag != null) {
                     Text(
                         text = file.releaseTag,
-                        fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                        color = colors.textFaintSecondary,
-                        fontSize = 9.sp,
+                        fontFamily = LocalAppFont.current,
+                        color = colors.muted,
+                        fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable { onExpandFullName(file) }
                     )
                 }
-                
+
                 Spacer(modifier = Modifier.height(6.dp))
-                
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = file.size,
-                        fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                        color = colors.textFaintPrimary,
-                        fontSize = 10.sp
+                        fontFamily = LocalAppFont.current,
+                        color = colors.muted,
+                        fontSize = 11.5.sp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .background(colors.chipBackground, chipShape)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .clip(CircleShape)
+                            .background(colors.card)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = file.date,
-                            fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                            color = colors.amberAccent,
-                            fontSize = 9.sp
+                            fontFamily = LocalAppFont.current,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.muted,
+                            fontSize = 10.sp
                         )
                     }
                 }
             }
-            
+
             Box {
                 IconButton(onClick = { showMenu = true }) {
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
                         contentDescription = "More",
-                        tint = colors.textFaintPrimary
+                        tint = colors.muted
                     )
                 }
                 if (showMenu) {
-                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val density = LocalDensity.current
                     val yOffset = with(density) { (-40).dp.roundToPx() }
-                    androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, yOffset), onDismissRequest = { showMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                    Popup(
+                        alignment = Alignment.TopEnd,
+                        offset = IntOffset(0, yOffset),
+                        onDismissRequest = { showMenu = false },
+                        properties = PopupProperties(focusable = true)
+                    ) {
                         Surface(
-                            shape = com.ripple.filemanager.ui.getDynamicCornerShape(12f, cornerRoundness),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                            shadowElevation = 4.dp
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.container,
+                            border = BorderStroke(1.dp, colors.line.copy(alpha = colors.lineAlpha)),
+                            shadowElevation = 6.dp
                         ) {
-                            Row(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { showMenu = false; onPinClick() }, modifier = Modifier.size(36.dp)) { Icon(if (file.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin, contentDescription = null, tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
-                                IconButton(onClick = { showMenu = false; if (file.isLocked) onUnlockClick() else onLockClick() }, modifier = Modifier.size(36.dp)) { Icon(if (file.isLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, contentDescription = null, tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
-                                IconButton(onClick = { showMenu = false; onInfoClick() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Info, contentDescription = null, tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = { showMenu = false; onPinClick() }, modifier = Modifier.size(36.dp)) {
+                                    Icon(
+                                        if (file.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                        contentDescription = null,
+                                        tint = if (file.isPinned) colors.accent else colors.text
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showMenu = false; if (file.isLocked) onUnlockClick() else onLockClick() },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        if (file.isLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                                        contentDescription = null,
+                                        tint = colors.text
+                                    )
+                                }
+                                IconButton(onClick = { showMenu = false; onInfoClick() }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Outlined.Info, contentDescription = null, tint = colors.text)
+                                }
                             }
                         }
                     }
@@ -297,6 +349,7 @@ fun MediaFileListCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaFileGridCard(
     file: MediaFileUiModel,
@@ -314,43 +367,38 @@ fun MediaFileGridCard(
     onInfoClick: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    val colors = LocalSkylineLedgerColors.current
-    val outerShape = getDynamicCornerShape(16f, cornerRoundness)
-    val innerShape = getDynamicCornerShape(8f, cornerRoundness * 0.4f)
-    
-    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.64f) else MaterialTheme.colorScheme.surface
-    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val colors = ExpressiveTheme.colors
+    val accent = ExpressiveTokens.categorySemantic(file.mediaType)
+    val (audioBg, audioFg) = orionTonal(accent)
+    val outerShape = RoundedCornerShape(24.dp)
 
-    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    val bgColor = if (isSelected) colors.accent.copy(alpha = 0.14f) else colors.container
+    val borderColor = if (isSelected) colors.accent else colors.line.copy(alpha = colors.lineAlpha)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(2.dp, outerShape)
+            .pressScale(pressedScale = 0.97f)
             .clip(outerShape)
             .background(bgColor)
-            .border(if (isSelected) 2.dp else 0.dp, borderColor, outerShape)
+            .border(if (isSelected) 1.5.dp else 1.dp, borderColor, outerShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Column {
-            // Thumbnail Area
             val isAudio = file.mediaType == "audio"
             val isVideo = file.mediaType == "video"
-            val audioBgColor = remember(file.originalFullName) {
-                val hue = (Math.abs(file.originalFullName.hashCode()) % 360).toFloat()
-                Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.4f, 0.7f)))
-            }
-            
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .background(if (isAudio) audioBgColor else colors.thumbnailBackground)
+                    .background(if (isAudio) audioBg else colors.card)
             ) {
                 if (!isAudio) {
-                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val context = LocalContext.current
                     val requestBuilder = remember(file.path) {
-                        coil.request.ImageRequest.Builder(context)
-                            .data(file.thumbnailLink ?: java.io.File(file.path))
+                        ImageRequest.Builder(context)
+                            .data(file.thumbnailLink ?: File(file.path))
                             .apply {
                                 if (isVideo) {
                                     videoFrameMillis(1000)
@@ -359,12 +407,12 @@ fun MediaFileGridCard(
                             .build()
                     }
 
-                    coil.compose.AsyncImage(
+                    AsyncImage(
                         model = requestBuilder,
                         imageLoader = imageLoader,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                        contentScale = ContentScale.Crop
                     )
                 }
 
@@ -372,102 +420,141 @@ fun MediaFileGridCard(
                     Icon(
                         imageVector = if (isVideo) Icons.Filled.PlayArrow else Icons.Filled.MusicNote,
                         contentDescription = "Play",
-                        tint = if (isAudio) Color.White else colors.textPrimary,
-                        modifier = Modifier.size(if (columns == 4) 24.dp else 40.dp).align(Alignment.Center).background(if (isAudio) Color.Transparent else Color.Black.copy(alpha = 0.3f), CircleShape).clip(CircleShape).padding(if (columns == 4) 2.dp else 4.dp)
+                        tint = if (isAudio) audioFg else Color.White,
+                        modifier = Modifier
+                            .size(if (columns == 4) 24.dp else 40.dp)
+                            .align(Alignment.Center)
+                            .clip(CircleShape)
+                            .background(if (isAudio) Color.Transparent else Color.Black.copy(alpha = 0.45f))
+                            .padding(if (columns == 4) 2.dp else 4.dp)
                     )
                 }
-                
+
                 if (file.duration != null && file.duration.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(if (columns == 4) 4.dp else 8.dp)
-                            .background(colors.chipBackground.copy(alpha = 0.8f), innerShape)
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .clip(CircleShape)
+                            .background(colors.container.copy(alpha = 0.88f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = file.duration,
-                            fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                            fontSize = if (columns == 4) 7.sp else 9.sp,
-                            color = colors.amberAccent
+                            fontFamily = LocalAppFont.current,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = if (columns == 4) 7.5.sp else 9.5.sp,
+                            color = colors.text
                         )
                     }
                 }
-                
-                Box(modifier = Modifier.align(Alignment.TopEnd).padding(if (columns == 4) 2.dp else 4.dp)) {
-                    IconButton(
-                        onClick = { showMenu = true },
-                        modifier = Modifier.size(24.dp)
+
+                Box(modifier = Modifier.align(Alignment.TopEnd).padding(if (columns == 4) 4.dp else 6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(colors.container.copy(alpha = 0.72f))
+                            .clickable { showMenu = true },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
                             contentDescription = "More",
-                            tint = colors.textPrimary,
+                            tint = colors.text,
                             modifier = Modifier.size(16.dp)
                         )
                     }
                     if (showMenu) {
-                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val density = LocalDensity.current
                         val yOffset = with(density) { (-40).dp.roundToPx() }
-                        androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, yOffset), onDismissRequest = { showMenu = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                        Popup(
+                            alignment = Alignment.TopEnd,
+                            offset = IntOffset(0, yOffset),
+                            onDismissRequest = { showMenu = false },
+                            properties = PopupProperties(focusable = true)
+                        ) {
                             Surface(
-                                shape = com.ripple.filemanager.ui.getDynamicCornerShape(12f, cornerRoundness),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, com.ripple.filemanager.ui.theme.SkylineColors.Border),
-                                shadowElevation = 4.dp
+                                shape = RoundedCornerShape(18.dp),
+                                color = colors.container,
+                                border = BorderStroke(1.dp, colors.line.copy(alpha = colors.lineAlpha)),
+                                shadowElevation = 6.dp
                             ) {
-                                Row(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { showMenu = false; onPinClick() }, modifier = Modifier.size(36.dp)) { Icon(if (file.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin, contentDescription = null, tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
-                                    IconButton(onClick = { showMenu = false; if (file.isLocked) onUnlockClick() else onLockClick() }, modifier = Modifier.size(36.dp)) { Icon(if (file.isLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock, contentDescription = null, tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
-                                    IconButton(onClick = { showMenu = false; onInfoClick() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Info, contentDescription = null, tint = com.ripple.filemanager.ui.theme.SkylineColors.Amber) }
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(onClick = { showMenu = false; onPinClick() }, modifier = Modifier.size(36.dp)) {
+                                        Icon(
+                                            if (file.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                            contentDescription = null,
+                                            tint = if (file.isPinned) colors.accent else colors.text
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { showMenu = false; if (file.isLocked) onUnlockClick() else onLockClick() },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            if (file.isLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                                            contentDescription = null,
+                                            tint = colors.text
+                                        )
+                                    }
+                                    IconButton(onClick = { showMenu = false; onInfoClick() }, modifier = Modifier.size(36.dp)) {
+                                        Icon(Icons.Outlined.Info, contentDescription = null, tint = colors.text)
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            
-            // Content Area
-            Column(modifier = Modifier.padding(8.dp)) {
-                // Title
+
+            Column(modifier = Modifier.padding(10.dp)) {
                 Text(
                     text = file.title,
-                    fontFamily = com.ripple.filemanager.ui.theme.FrauncesFontFamily,
-                    color = colors.textPrimary,
-                    fontSize = if (columns == 4) 10.sp else 13.sp,
+                    fontFamily = LocalAppFont.current,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.text,
+                    fontSize = if (columns == 4) 10.5.sp else 13.5.sp,
                     maxLines = 2,
                     minLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = if (columns == 4) 12.sp else 16.sp
+                    lineHeight = if (columns == 4) 13.sp else 17.sp
                 )
-                
+
                 if (columns < 4) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    
+                    Spacer(modifier = Modifier.height(3.dp))
+
                     if (file.episodeTrackName != null) {
                         Text(
                             text = file.episodeTrackName,
-                            fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                            color = colors.amberAccent,
-                            fontSize = if (columns == 3) 9.sp else 11.sp,
+                            fontFamily = LocalAppFont.current,
+                            fontWeight = FontWeight.Medium,
+                            color = audioFg,
+                            fontSize = if (columns == 3) 9.5.sp else 11.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    
+
                     Text(
                         text = file.releaseTag ?: file.originalFullName,
-                        fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                        color = colors.textFaintSecondary,
-                        fontSize = if (columns == 3) 8.sp else 10.sp,
+                        fontFamily = LocalAppFont.current,
+                        color = colors.muted,
+                        fontSize = if (columns == 3) 9.sp else 10.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { onExpandFullName(file) }.padding(vertical = 2.dp)
+                        modifier = Modifier
+                            .clickable { onExpandFullName(file) }
+                            .padding(vertical = 2.dp)
                     )
                 }
-                
+
                 Spacer(modifier = Modifier.height(4.dp))
-                
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -475,22 +562,24 @@ fun MediaFileGridCard(
                 ) {
                     Text(
                         text = file.size,
-                        fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                        color = colors.textFaintPrimary,
-                        fontSize = if (columns == 4) 8.sp else 9.sp
+                        fontFamily = LocalAppFont.current,
+                        color = colors.muted,
+                        fontSize = if (columns == 4) 8.5.sp else 10.sp
                     )
-                    
+
                     if (columns < 4) {
                         Box(
                             modifier = Modifier
-                                .background(colors.chipBackground, innerShape)
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .clip(CircleShape)
+                                .background(colors.card)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = file.date,
-                                fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                                color = colors.amberAccent,
-                                fontSize = if (columns == 3) 7.sp else 9.sp
+                                fontFamily = LocalAppFont.current,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.muted,
+                                fontSize = if (columns == 3) 8.sp else 9.5.sp
                             )
                         }
                     }
@@ -507,78 +596,98 @@ fun FullFileNameSheet(
     cornerRoundness: Float,
     onDismiss: () -> Unit
 ) {
-    val colors = LocalSkylineLedgerColors.current
-    val sheetShape = getDynamicCornerShape(28f, cornerRoundness * 1.5f)
-    val innerShape = getDynamicCornerShape(12f, cornerRoundness * 0.5f)
+    val colors = ExpressiveTheme.colors
     val clipboardManager = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
     var showCopied by remember { mutableStateOf(false) }
-    
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        shape = sheetShape
+        containerColor = colors.container,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 10.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(colors.muted.copy(alpha = 0.35f))
+            )
+        }
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 48.dp, top = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = "FILE DETAILS",
-                fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                color = colors.textFaintPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
+            OrionSheetTitle(
+                title = "File Name",
+                subtitle = "${file.size} · ${file.extension.ifEmpty { "FILE" }}",
+                icon = Icons.Outlined.Description,
+                accent = ExpressiveTokens.categorySemantic(file.mediaType)
             )
-            
-            Spacer(modifier = Modifier.height(24.dp))
-            
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.thumbnailBackground, innerShape)
+                    .padding(horizontal = 24.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.card)
+                    .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(20.dp))
                     .padding(16.dp)
             ) {
                 SelectionContainer {
                     Text(
                         text = file.originalFullName,
-                        fontFamily = com.ripple.filemanager.ui.theme.JetBrainsMonoFamily,
-                        color = colors.textPrimary,
-                        fontSize = 14.sp
+                        fontFamily = LocalAppFont.current,
+                        color = colors.text,
+                        fontSize = 14.5.sp,
+                        lineHeight = 20.sp
                     )
                 }
             }
-            
-            Spacer(modifier = Modifier.height(24.dp))
-            
+
+            Spacer(modifier = Modifier.height(18.dp))
+
             Button(
                 onClick = {
-                    clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(file.originalFullName))
+                    clipboardManager.setText(AnnotatedString(file.originalFullName))
                     showCopied = true
                     coroutineScope.launch {
                         delay(1400)
                         showCopied = false
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = colors.amberAccent, contentColor = colors.chipBackground),
-                shape = innerShape,
-                modifier = Modifier.fillMaxWidth().height(56.dp)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.ink
+                ),
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .height(48.dp)
             ) {
                 AnimatedContent(
                     targetState = showCopied,
-                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) }
+                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                    label = "copy_btn"
                 ) { copied ->
                     if (copied) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Copied!", fontFamily = com.ripple.filemanager.ui.theme.FrauncesFontFamily, fontWeight = FontWeight.Bold)
+                            Text("Copied!", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                         }
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Copy Full Name", fontFamily = com.ripple.filemanager.ui.theme.FrauncesFontFamily, fontWeight = FontWeight.Bold)
+                            Text("Copy Full Name", fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

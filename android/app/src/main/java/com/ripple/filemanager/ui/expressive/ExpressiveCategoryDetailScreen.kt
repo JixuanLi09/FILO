@@ -1,37 +1,51 @@
 package com.ripple.filemanager.ui.expressive
 
-import androidx.compose.animation.togetherWith
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Deselect
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,190 +76,313 @@ fun ExpressiveCategoryDetailScreen(
 ) {
     val colors = ExpressiveTheme.colors
     val categoryTitle = remember(categoryKey) { getCategoryTitle(categoryKey) }
+    val supportsFolderBuckets = remember(categoryKey) {
+        categoryKey.lowercase(Locale.getDefault()) in setOf(
+            "image", "images",
+            "video", "videos",
+            "audio", "music",
+            "doc", "docs", "documents"
+        )
+    }
 
     val rawFiles = files ?: state.files
-    val sortedFiles = remember(rawFiles) {
-        rawFiles.sortedByDescending { it.lastModified }
+    val smallPrepared = remember(rawFiles, supportsFolderBuckets) {
+        if (rawFiles.size <= 150) {
+            prepareCategoryDisplayData(rawFiles, includeFolders = supportsFolderBuckets)
+        } else {
+            null
+        }
+    }
+    val largePrepared by produceState<CategoryDisplayData?>(
+        initialValue = null,
+        key1 = rawFiles,
+        key2 = supportsFolderBuckets
+    ) {
+        if (rawFiles.size > 150) {
+            value = null
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                prepareCategoryDisplayData(rawFiles, includeFolders = supportsFolderBuckets)
+            }
+        } else {
+            value = null
+        }
+    }
+    val prepared = smallPrepared ?: largePrepared ?: CategoryDisplayData(emptyList(), 0L, linkedMapOf(), emptyList())
+
+    var selectedFolderPath by rememberSaveable(categoryKey) { mutableStateOf<String?>(null) }
+    var showAllFolders by rememberSaveable(categoryKey) { mutableStateOf(false) }
+
+    val selectedFolder = remember(selectedFolderPath, prepared.folders, supportsFolderBuckets) {
+        if (!supportsFolderBuckets || selectedFolderPath == null) {
+            null
+        } else {
+            prepared.folders.find { it.path == selectedFolderPath }
+        }
+    }
+    LaunchedEffect(selectedFolderPath, prepared.folders) {
+        if (selectedFolderPath != null && prepared.folders.isNotEmpty() && selectedFolder == null) {
+            selectedFolderPath = null
+        }
     }
 
-    val totalBytes = remember(sortedFiles) {
-        sortedFiles.sumOf { it.sizeBytes }
+    val smallFolderPrepared = remember(selectedFolder) {
+        if (selectedFolder != null && selectedFolder.files.size <= 150) {
+            prepareCategoryDisplayData(selectedFolder.files, includeFolders = false)
+        } else {
+            null
+        }
+    }
+    val largeFolderPrepared by produceState<CategoryDisplayData?>(
+        initialValue = null,
+        key1 = selectedFolder
+    ) {
+        val bucket = selectedFolder
+        if (bucket != null && bucket.files.size > 150) {
+            value = null
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                prepareCategoryDisplayData(bucket.files, includeFolders = false)
+            }
+        } else {
+            value = null
+        }
+    }
+    val folderPrepared = smallFolderPrepared ?: largeFolderPrepared ?: CategoryDisplayData(emptyList(), 0L, linkedMapOf(), emptyList())
+
+    val activeData = if (selectedFolder != null) folderPrepared else prepared
+    val sortedFiles = activeData.sortedFiles
+    val totalBytes = activeData.totalBytes
+    val groupedByDate = activeData.groupedByDate
+    val folderBuckets = if (supportsFolderBuckets && selectedFolder == null) prepared.folders else emptyList()
+
+    val rootListState = rememberLazyListState()
+    val folderListState = rememberLazyListState()
+    val allFoldersListState = rememberLazyListState()
+    LaunchedEffect(selectedFolderPath) {
+        if (selectedFolderPath != null) {
+            folderListState.scrollToItem(0)
+        }
+    }
+    LaunchedEffect(showAllFolders) {
+        if (showAllFolders) {
+            allFoldersListState.scrollToItem(0)
+        }
     }
 
-    val subtitle = remember(sortedFiles.size, totalBytes) {
-        if (sortedFiles.isEmpty()) {
+    BackHandler(
+        enabled = !state.isSelectionMode &&
+            state.selectedFiles.isEmpty() &&
+            (selectedFolder != null || showAllFolders)
+    ) {
+        if (selectedFolder != null) {
+            selectedFolderPath = null
+        } else if (showAllFolders) {
+            showAllFolders = false
+        }
+    }
+
+    val topTitle = selectedFolder?.name ?: if (showAllFolders) getCategoryFoldersTitle(categoryKey) else categoryTitle
+    val subtitle = remember(selectedFolder, showAllFolders, folderBuckets.size, sortedFiles.size, totalBytes) {
+        if (showAllFolders && selectedFolder == null) {
+            val fStr = if (folderBuckets.size == 1) "1 folder" else "${folderBuckets.size} folders"
+            val cStr = if (prepared.sortedFiles.size == 1) "1 file" else "${prepared.sortedFiles.size} files"
+            "$fStr · $cStr"
+        } else if (sortedFiles.isEmpty()) {
             "0 files"
         } else {
             val countStr = if (sortedFiles.size == 1) "1 file" else "${sortedFiles.size} files"
-            "$countStr • ${formatSize(totalBytes)}"
+            "$countStr · ${formatSize(totalBytes)}"
         }
     }
 
-    val groupedByDate = remember(sortedFiles) {
-        val map = linkedMapOf<String, MutableList<FileItem>>()
-        for (file in sortedFiles) {
-            val group = getDateGroupLabel(file.lastModified)
-            map.getOrPut(group) { mutableListOf() }.add(file)
-        }
-        map
-    }
+    val columns = state.gridColumns.coerceIn(2, 4)
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            // PageHeader with Back cookie, category title, count+size subtitle, and 3 right cookie buttons
-            PageHeader(
-                title = categoryTitle,
-                subtitle = subtitle,
-                onBack = onBack,
-                actions = {
-                    val allSelected = sortedFiles.isNotEmpty() && sortedFiles.all { state.selectedFiles.contains(it.id) }
-                    CookieIconButton(
+    Column(modifier = modifier.fillMaxSize()) {
+        OrionTopBar(
+            title = topTitle,
+            subtitle = subtitle,
+            onBack = {
+                if (selectedFolder != null) {
+                    selectedFolderPath = null
+                } else if (showAllFolders) {
+                    showAllFolders = false
+                } else {
+                    onBack()
+                }
+            },
+            actions = {
+                val allSelected = sortedFiles.isNotEmpty() && sortedFiles.all { state.selectedFiles.contains(it.id) }
+                if (!showAllFolders || selectedFolder != null) {
+                    OrionFilterIconButton(
+                        icon = if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
+                        contentDescription = if (allSelected) "Deselect all" else "Select all",
+                        selected = allSelected,
                         onClick = {
                             if (allSelected) {
                                 onAction(AppAction.SelectNone)
                             } else {
                                 onAction(AppAction.SelectAll(sortedFiles.map { it.id }))
                             }
-                        },
-                        icon = if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
-                        bgColor = colors.card,
-                        description = if (allSelected) "Deselect all" else "Select all",
-                        iconTint = colors.text,
-                        size = 38.dp,
-                        lobes = 8
+                        }
                     )
-                    CookieIconButton(
-                        onClick = { onAction(AppAction.ToggleViewMode) },
+                    OrionFilterIconButton(
                         icon = if (state.isListMode) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
-                        bgColor = colors.card,
-                        description = if (state.isListMode) "Switch to grid view" else "Switch to list view",
-                        iconTint = colors.text,
-                        size = 38.dp,
-                        lobes = 8
-                    )
-                    CookieIconButton(
-                        onClick = onTrashClick,
-                        icon = Icons.Outlined.Delete,
-                        bgColor = colors.card,
-                        description = "Open bin",
-                        iconTint = colors.text,
-                        size = 38.dp,
-                        lobes = 8
+                        contentDescription = if (state.isListMode) "Switch to grid view" else "Switch to list view",
+                        onClick = { onAction(AppAction.ToggleViewMode) }
                     )
                 }
-            )
+                OrionSettingsAndTrashActions(
+                    onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
+                    onTrashClick = onTrashClick,
+                    trashBadgeCount = state.trashFiles.size
+                )
+            }
+        )
 
-            Spacer(modifier = Modifier.height(8.dp))
+        val folderLoading = selectedFolder != null && selectedFolder.files.isNotEmpty() && sortedFiles.isEmpty()
+        val rootLoading = selectedFolder == null && ((state.isLoading && files == null) || (rawFiles.isNotEmpty() && sortedFiles.isEmpty()))
+        val showLoadingState = folderLoading || rootLoading
+        var showCategorySkeleton by remember(categoryKey, selectedFolderPath) { mutableStateOf(false) }
+        LaunchedEffect(showLoadingState, categoryKey, selectedFolderPath) {
+            if (showLoadingState) {
+                kotlinx.coroutines.delay(110L)
+                showCategorySkeleton = true
+            } else {
+                showCategorySkeleton = false
+            }
+        }
 
-            if (state.isLoading && sortedFiles.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = 60.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = colors.accent)
-                }
-            } else if (sortedFiles.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SectionContainer(modifier = Modifier.fillMaxWidth()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp, horizontal = 16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = getEmptyMessage(categoryKey),
-                                fontSize = 16.sp,
-                                fontFamily = LocalAppFont.current,
-                                fontWeight = FontWeight.Normal,
-                                color = colors.muted,
-                                textAlign = TextAlign.Center
+        if (showLoadingState) {
+            if (showCategorySkeleton) {
+                OrionListSkeleton(rows = 7)
+            }
+        } else if (sortedFiles.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                OrionEmptyState(
+                    icon = fileIconForCategory(categoryKey, ""),
+                    title = getEmptyMessage(categoryKey),
+                    body = "Files matching this category will appear here automatically.",
+                    accent = ExpressiveTokens.categorySemantic(categoryKey)
+                )
+            }
+        } else if (showAllFolders && selectedFolder == null && folderBuckets.isNotEmpty()) {
+            val folderRows = remember(folderBuckets) { folderBuckets.chunked(2) }
+            LazyColumn(
+                state = allFoldersListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 130.dp)
+            ) {
+                itemsIndexed(
+                    items = folderRows,
+                    key = { _, row -> "all_folder_row_${row.first().path}" },
+                    contentType = { _, _ -> "cat_folder_grid_row" }
+                ) { rowIndex, rowFolders ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = if (rowIndex < folderRows.lastIndex) 12.dp else 0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        rowFolders.forEach { bucket ->
+                            CategoryFolderGridCard(
+                                folder = bucket,
+                                categoryKey = categoryKey,
+                                onClick = {
+                                    showAllFolders = false
+                                    selectedFolderPath = bucket.path
+                                },
+                                modifier = Modifier.weight(1f)
                             )
+                        }
+                        if (rowFolders.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp)
-                ) {
-                    groupedByDate.forEach { (dateLabel, filesInGroup) ->
-                        item(key = "header_$dateLabel") {
-                            Text(
-                                text = dateLabel,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = LocalAppFont.current,
-                                color = colors.muted,
-                                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                            )
+            }
+        } else {
+            val activeListState = if (selectedFolder != null) folderListState else rootListState
+            LazyColumn(
+                state = activeListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 130.dp)
+            ) {
+                if (folderBuckets.isNotEmpty()) {
+                    item(key = "category_folders_section", contentType = "cat_folders_strip") {
+                        CategoryFoldersStrip(
+                            folders = folderBuckets,
+                            categoryKey = categoryKey,
+                            onFolderClick = { bucket -> selectedFolderPath = bucket.path },
+                            onViewAllClick = { showAllFolders = true }
+                        )
+                    }
+                }
+
+                groupedByDate.forEach { (dateLabel, filesInGroup) ->
+                    item(key = "header_${selectedFolderPath ?: "all"}_$dateLabel", contentType = "cat_date_header") {
+                        Text(
+                            text = dateLabel,
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.muted,
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp)
+                        )
+                    }
+
+                    if (state.isListMode) {
+                        itemsIndexed(
+                            items = filesInGroup,
+                            key = { _, f -> "cat_row_${selectedFolderPath ?: "all"}_${dateLabel}_${f.id}" },
+                            contentType = { _, _ -> "cat_list_row" }
+                        ) { index, file ->
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp)
+                                    .padding(bottom = if (index < filesInGroup.lastIndex) 3.dp else 0.dp)
+                            ) {
+                                CategoryFileRow(
+                                    file = file,
+                                    isSelected = state.selectedFiles.contains(file.id),
+                                    index = index,
+                                    totalCount = filesInGroup.size,
+                                    onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
+                                    onClick = { onFileClick(file) },
+                                    onMenuClick = { onFileMenuClick(file) }
+                                )
+                            }
                         }
-                        item(key = "section_$dateLabel") {
-                            SectionContainer {
-                                val reduced = ExpressiveMotion.isReducedMotion()
-                                androidx.compose.animation.AnimatedContent(
-                                    targetState = state.isListMode,
-                                    transitionSpec = {
-                                        if (reduced) {
-                                            androidx.compose.animation.fadeIn(androidx.compose.animation.core.snap()) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.snap())
-                                        } else {
-                                            androidx.compose.animation.fadeIn(ExpressiveMotion.FastTween) togetherWith androidx.compose.animation.fadeOut(ExpressiveMotion.FadeTween)
-                                        }
-                                    },
-                                    label = "category_list_grid_toggle"
-                                ) { listMode ->
-                                    if (listMode) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            filesInGroup.forEach { file ->
-                                                CategoryFileRow(
-                                                    file = file,
-                                                    isSelected = state.selectedFiles.contains(file.id),
-                                                    onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
-                                                    onClick = { onFileClick(file) },
-                                                    onMenuClick = { onFileMenuClick(file) }
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        val columns = state.gridColumns.coerceIn(2, 4)
-                                        val rows = filesInGroup.chunked(columns)
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            rows.forEach { rowFiles ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    rowFiles.forEach { file ->
-                                                        CategoryGridCard(
-                                                            file = file,
-                                                            isSelected = state.selectedFiles.contains(file.id),
-                                                            columns = columns,
-                                                            onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
-                                                            onClick = { onFileClick(file) },
-                                                            onMenuClick = { onFileMenuClick(file) },
-                                                            modifier = Modifier.weight(1f)
-                                                        )
-                                                    }
-                                                    if (rowFiles.size < columns) {
-                                                        repeat(columns - rowFiles.size) {
-                                                            Spacer(modifier = Modifier.weight(1f))
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
+                    } else {
+                        val rowChunks = filesInGroup.chunked(columns)
+                        itemsIndexed(
+                            items = rowChunks,
+                            key = { _, row -> "cat_grid_${selectedFolderPath ?: "all"}_${dateLabel}_${row.first().id}" },
+                            contentType = { _, _ -> "cat_grid_row" }
+                        ) { rowIndex, rowFiles ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .padding(bottom = if (rowIndex < rowChunks.lastIndex) 10.dp else 0.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowFiles.forEach { file ->
+                                    CategoryGridCard(
+                                        file = file,
+                                        isSelected = state.selectedFiles.contains(file.id),
+                                        columns = columns,
+                                        onSelect = { onAction(AppAction.ToggleSelection(file.id)) },
+                                        onClick = { onFileClick(file) },
+                                        onMenuClick = { onFileMenuClick(file) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (rowFiles.size < columns) {
+                                    repeat(columns - rowFiles.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -262,32 +399,30 @@ fun ExpressiveCategoryDetailScreen(
 private fun CategoryFileRow(
     file: FileItem,
     isSelected: Boolean,
+    index: Int,
+    totalCount: Int,
     onSelect: () -> Unit,
     onClick: () -> Unit,
     onMenuClick: () -> Unit
 ) {
     val colors = ExpressiveTheme.colors
-    val ext = file.name.substringAfterLast('.', "").lowercase(Locale.getDefault())
-    val pastel = if (file.type == "folder") {
-        getFolderAccent(file.name)
-    } else {
-        ExpressiveTokens.categoryPastel(fileTypeCategory(file.name))
-    }
-
-    val roundness = LocalCornerRoundness.current
-    val rowShape = RoundedCornerShape((26f * (roundness * 2).coerceIn(0f, 2f)).dp)
+    val rowShape = orionSegmentedShape(index, totalCount, selected = isSelected, outerRadius = 22.dp, innerRadius = 6.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (file.isHidden) 0.55f else 1f)
             .clip(rowShape)
-            .background(if (isSelected) colors.accent.copy(alpha = 0.25f) else colors.card)
+            .background(if (isSelected) colors.accent.copy(alpha = 0.22f) else colors.container)
+            .then(
+                if (isSelected) Modifier.border(1.5.dp, colors.accent, rowShape)
+                else Modifier.border(0.5.dp, colors.line.copy(alpha = colors.lineAlpha * 0.6f), rowShape)
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onSelect
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -300,7 +435,7 @@ private fun CategoryFileRow(
             ExpressiveFileThumbnail(
                 file = file,
                 isSelected = isSelected,
-                size = 48.dp,
+                size = 46.dp,
                 lobes = cookieLobesForName(file.name)
             )
         }
@@ -311,11 +446,11 @@ private fun CategoryFileRow(
             Text(
                 text = file.name,
                 fontFamily = LocalAppFont.current,
-                fontSize = 14.sp,
+                fontSize = 14.5.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.text,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             val meta = if (file.type == "folder") {
@@ -331,13 +466,13 @@ private fun CategoryFileRow(
                     fontSize = 12.sp,
                     lineHeight = 15.sp,
                     color = colors.muted,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        IconButton(onClick = onMenuClick) {
+        IconButton(onClick = onMenuClick, modifier = Modifier.size(34.dp)) {
             Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = colors.muted, modifier = Modifier.size(18.dp))
         }
     }
@@ -355,19 +490,16 @@ private fun CategoryGridCard(
     modifier: Modifier = Modifier
 ) {
     val colors = ExpressiveTheme.colors
+    val reduced = LocalReducedMotion.current
     val roundness = LocalCornerRoundness.current
     val baseRadius = when {
         columns >= 4 -> 16f
-        columns == 3 -> 22f
-        else -> 26f
+        columns == 3 -> 20f
+        else -> 24f
     }
     val cardShape = RoundedCornerShape((baseRadius * (roundness * 2).coerceIn(0f, 2f)).dp)
-    val ext = file.name.substringAfterLast('.', "").lowercase(Locale.getDefault())
-
-    val hasPreview = remember(file.name, file.path, file.thumbnailLink) {
-        hasThumbnail(file)
-    }
-
+    val ext = remember(file.name) { file.name.substringAfterLast('.', "").lowercase(Locale.getDefault()) }
+    val hasPreview = remember(file.name, file.path, file.thumbnailLink) { hasThumbnail(file) }
     val pastel = remember(file.name, file.type) {
         if (file.type == "folder") getFolderAccent(file.name)
         else ExpressiveTokens.categoryPastel(fileCategoryForName(file.name))
@@ -375,8 +507,13 @@ private fun CategoryGridCard(
 
     Card(
         shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = colors.card),
-        border = if (isSelected) BorderStroke(2.dp, colors.accent) else null,
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) colors.accent.copy(alpha = 0.22f) else colors.container
+        ),
+        border = BorderStroke(
+            if (isSelected) 2.dp else 1.dp,
+            if (isSelected) colors.accent else colors.line.copy(alpha = colors.lineAlpha)
+        ),
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (file.isHidden) 0.55f else 1f)
@@ -385,14 +522,13 @@ private fun CategoryGridCard(
                 onLongClick = onSelect
             )
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            // 4:3 or 1:1 aspect ratio thumbnail box
+        Column(modifier = Modifier.padding(8.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(if (columns >= 4) 1f else 4f / 3f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.insetCard)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.card)
             ) {
                 if (hasPreview) {
                     var loadFailed by remember(file.path, file.thumbnailLink) { mutableStateOf(false) }
@@ -407,17 +543,16 @@ private fun CategoryGridCard(
                             }
                         }
                         if (model != null) {
-                            val request = remember(model) {
+                            val request = remember(model, isVideo) {
                                 ImageRequest.Builder(context)
                                     .data(model)
+                                    .size(320)
+                                    .allowRgb565(true)
+                                    .crossfade(false)
                                     .apply {
-                                        if (isVideo) {
-                                            videoFrameMillis(1000L)
-                                        }
+                                        if (isVideo) videoFrameMillis(1000L)
                                     }
-                                    .listener(
-                                        onError = { _, _ -> loadFailed = true }
-                                    )
+                                    .listener(onError = { _, _ -> loadFailed = true })
                                     .build()
                             }
                             AsyncImage(
@@ -430,7 +565,7 @@ private fun CategoryGridCard(
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.Center)
-                                        .size(38.dp)
+                                        .size(36.dp)
                                         .background(Color.Black.copy(alpha = 0.55f), CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -438,7 +573,7 @@ private fun CategoryGridCard(
                                         imageVector = Icons.Default.PlayArrow,
                                         contentDescription = null,
                                         tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
@@ -468,14 +603,13 @@ private fun CategoryGridCard(
                     }
                 }
 
-                // 3-dot options button
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(28.dp)
+                        .padding(5.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.35f))
+                        .background(Color.Black.copy(alpha = 0.4f))
                         .clickable(onClick = onMenuClick),
                     contentAlignment = Alignment.Center
                 ) {
@@ -483,39 +617,39 @@ private fun CategoryGridCard(
                         imageVector = Icons.Default.MoreVert,
                         contentDescription = "Options",
                         tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
-                // Selection check-cookie overlay
-                val reduced = ExpressiveMotion.isReducedMotion()
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isSelected,
-                    enter = androidx.compose.animation.scaleIn(
+                    enter = scaleIn(
                         initialScale = 0f,
-                        animationSpec = if (reduced) androidx.compose.animation.core.snap() else ExpressiveMotion.SpringSpec
-                    ) + androidx.compose.animation.fadeIn(ExpressiveMotion.FastTween),
-                    exit = androidx.compose.animation.scaleOut(
+                        animationSpec = if (reduced) snap() else ExpressiveMotion.SpringSpec
+                    ) + fadeIn(ExpressiveMotion.FastTween),
+                    exit = scaleOut(
                         targetScale = 0f,
-                        animationSpec = if (reduced) androidx.compose.animation.core.snap() else ExpressiveMotion.FastTween
-                    ) + androidx.compose.animation.fadeOut(ExpressiveMotion.FadeTween),
+                        animationSpec = if (reduced) snap() else ExpressiveMotion.FastTween
+                    ) + fadeOut(ExpressiveMotion.FadeTween),
                     modifier = Modifier.align(Alignment.TopStart)
                 ) {
                     Box(
                         modifier = Modifier
                             .padding(6.dp)
+                            .size(26.dp)
+                            .background(colors.accent, OrionShapes.Cookie9Shape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = onSelect
-                            )
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        CookieIcon(
-                            icon = Icons.Outlined.Check,
-                            bgColor = colors.accent,
-                            iconTint = colors.ink,
-                            size = 28.dp,
-                            lobes = 8
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = colors.ink,
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
@@ -523,16 +657,16 @@ private fun CategoryGridCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // File name (15-16sp medium, tight to content)
             Text(
                 text = file.name,
                 fontFamily = LocalAppFont.current,
-                fontSize = if (columns >= 4) 12.sp else if (columns == 3) 14.sp else 15.sp,
-                lineHeight = if (columns >= 4) 14.sp else if (columns == 3) 17.sp else 18.sp,
+                fontSize = if (columns >= 4) 11.5.sp else if (columns == 3) 13.sp else 14.sp,
+                lineHeight = if (columns >= 4) 14.sp else if (columns == 3) 16.sp else 18.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.text,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
 
             Spacer(modifier = Modifier.height(2.dp))
@@ -545,11 +679,11 @@ private fun CategoryGridCard(
             Text(
                 text = meta,
                 fontFamily = LocalAppFont.current,
-                fontSize = if (columns >= 4) 10.sp else 12.sp,
-                lineHeight = if (columns >= 4) 13.sp else 15.sp,
+                fontSize = if (columns >= 4) 10.sp else 11.5.sp,
                 color = colors.muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
             )
         }
     }
@@ -559,7 +693,7 @@ private fun getCategoryTitle(categoryKey: String): String {
     return when (categoryKey.lowercase(Locale.getDefault())) {
         "image", "images" -> "Images"
         "video", "videos" -> "Videos"
-        "audio" -> "Audio"
+        "audio", "music" -> "Audio"
         "doc", "docs", "documents" -> "Documents"
         "apk", "app", "apps" -> "Apps"
         "download", "downloads" -> "Downloads"
@@ -571,11 +705,21 @@ private fun getCategoryTitle(categoryKey: String): String {
     }
 }
 
+private fun getCategoryFoldersTitle(categoryKey: String): String {
+    return when (categoryKey.lowercase(Locale.getDefault())) {
+        "image", "images" -> "Image folders"
+        "video", "videos" -> "Video folders"
+        "audio", "music" -> "Audio folders"
+        "doc", "docs", "documents" -> "Document folders"
+        else -> "${getCategoryTitle(categoryKey)} folders"
+    }
+}
+
 private fun getEmptyMessage(categoryKey: String): String {
     return when (categoryKey.lowercase(Locale.getDefault())) {
         "image", "images" -> "No images found"
         "video", "videos" -> "No videos found"
-        "audio" -> "No audio files found"
+        "audio", "music" -> "No audio files found"
         "doc", "docs", "documents" -> "No documents found"
         "apk", "app", "apps" -> "No apps found"
         "download", "downloads" -> "No downloads found"
@@ -587,26 +731,440 @@ private fun getEmptyMessage(categoryKey: String): String {
     }
 }
 
-private fun getDateGroupLabel(timestamp: Long): String {
-    if (timestamp <= 0L) return "Earlier"
-    val calFile = Calendar.getInstance().apply { timeInMillis = timestamp }
-    val calNow = Calendar.getInstance()
+private data class CategoryFolderBucket(
+    val path: String,
+    val name: String,
+    val files: List<FileItem>,
+    val totalBytes: Long,
+    val coverFile: FileItem
+)
 
-    val fileYear = calFile.get(Calendar.YEAR)
-    val fileDay = calFile.get(Calendar.DAY_OF_YEAR)
-    val nowYear = calNow.get(Calendar.YEAR)
-    val nowDay = calNow.get(Calendar.DAY_OF_YEAR)
+private class MutableFolderAccumulator(
+    val path: String,
+    val name: String,
+    val coverFile: FileItem,
+    val files: MutableList<FileItem> = mutableListOf(),
+    var totalBytes: Long = 0L
+)
 
-    if (fileYear == nowYear && fileDay == nowDay) {
-        return "Today"
+private data class CategoryDisplayData(
+    val sortedFiles: List<FileItem>,
+    val totalBytes: Long,
+    val groupedByDate: Map<String, List<FileItem>>,
+    val folders: List<CategoryFolderBucket>
+)
+
+private val categoryDateFormatLocal = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+}
+
+private fun prepareCategoryDisplayData(
+    rawFiles: List<FileItem>,
+    includeFolders: Boolean = false
+): CategoryDisplayData {
+    if (rawFiles.isEmpty()) return CategoryDisplayData(emptyList(), 0L, emptyMap(), emptyList())
+    val alreadyDesc = rawFiles.size <= 1 || (0 until rawFiles.size - 1).all { rawFiles[it].lastModified >= rawFiles[it + 1].lastModified }
+    val sorted = if (alreadyDesc) rawFiles else rawFiles.sortedByDescending { it.lastModified }
+
+    val cal = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val todayStartMs = cal.timeInMillis
+    val yesterdayStartMs = todayStartMs - 86_400_000L
+    val df = categoryDateFormatLocal.get()!!
+
+    var totalBytes = 0L
+    val map = linkedMapOf<String, MutableList<FileItem>>()
+    val folderMap = if (includeFolders) LinkedHashMap<String, MutableFolderAccumulator>(32) else null
+    var lastDayKey = Long.MIN_VALUE
+    var lastLabel = ""
+    for (file in sorted) {
+        totalBytes += file.sizeBytes
+        val ts = file.lastModified
+        val group = when {
+            ts <= 0L -> "Earlier"
+            ts >= todayStartMs -> "Today"
+            ts >= yesterdayStartMs -> "Yesterday"
+            else -> {
+                val dayBucket = ts / 86_400_000L
+                if (dayBucket == lastDayKey) {
+                    lastLabel
+                } else {
+                    lastDayKey = dayBucket
+                    lastLabel = df.format(Date(ts))
+                    lastLabel
+                }
+            }
+        }
+        map.getOrPut(group) { mutableListOf() }.add(file)
+
+        if (folderMap != null) {
+            val p = file.path
+            val lastSlash = p.lastIndexOf('/')
+            if (lastSlash > 0) {
+                val parentPath = p.substring(0, lastSlash)
+                val acc = folderMap.getOrPut(parentPath) {
+                    val prevSlash = parentPath.lastIndexOf('/')
+                    val folderName = if (prevSlash >= 0 && prevSlash < parentPath.length - 1) {
+                        parentPath.substring(prevSlash + 1)
+                    } else {
+                        "Storage"
+                    }
+                    MutableFolderAccumulator(
+                        path = parentPath,
+                        name = folderName,
+                        coverFile = file
+                    )
+                }
+                acc.files.add(file)
+                acc.totalBytes += file.sizeBytes
+            }
+        }
     }
 
-    calNow.add(Calendar.DAY_OF_YEAR, -1)
-    if (fileYear == calNow.get(Calendar.YEAR) && fileDay == calNow.get(Calendar.DAY_OF_YEAR)) {
-        return "Yesterday"
+    val folderBuckets = if (folderMap != null && folderMap.isNotEmpty()) {
+        folderMap.values
+            .map { acc ->
+                CategoryFolderBucket(
+                    path = acc.path,
+                    name = acc.name,
+                    files = acc.files,
+                    totalBytes = acc.totalBytes,
+                    coverFile = acc.coverFile
+                )
+            }
+            .sortedWith(
+                compareByDescending<CategoryFolderBucket> { it.files.size }
+                    .thenByDescending { it.coverFile.lastModified }
+                    .thenBy { it.name.lowercase(Locale.getDefault()) }
+            )
+    } else {
+        emptyList()
     }
 
-    return SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(timestamp))
+    return CategoryDisplayData(sorted, totalBytes, map, folderBuckets)
+}
+
+@Composable
+private fun CategoryFoldersStrip(
+    folders: List<CategoryFolderBucket>,
+    categoryKey: String,
+    onFolderClick: (CategoryFolderBucket) -> Unit,
+    onViewAllClick: () -> Unit
+) {
+    val colors = ExpressiveTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Folders",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.text
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "${folders.size}",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.muted
+                )
+            }
+
+            if (folders.size > 3) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.card,
+                    border = BorderStroke(1.dp, colors.line.copy(alpha = colors.lineAlpha)),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onViewAllClick)
+                ) {
+                    Text(
+                        text = "View all",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.accent,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(
+                items = folders,
+                key = { "folder_card_${it.path}" },
+                contentType = { "cat_folder_card" }
+            ) { folder ->
+                CategoryFolderCard(
+                    folder = folder,
+                    categoryKey = categoryKey,
+                    onClick = { onFolderClick(folder) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryFolderCard(
+    folder: CategoryFolderBucket,
+    categoryKey: String,
+    onClick: () -> Unit
+) {
+    val colors = ExpressiveTheme.colors
+    val roundness = LocalCornerRoundness.current
+    val cardShape = RoundedCornerShape((20f * (roundness * 2).coerceIn(0.4f, 1.8f)).dp)
+
+    Card(
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = colors.container),
+        border = BorderStroke(1.dp, colors.line.copy(alpha = colors.lineAlpha * 0.8f)),
+        modifier = Modifier
+            .width(126.dp)
+            .clip(cardShape)
+            .clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(7.dp)) {
+            CategoryFolderCoverThumbnail(
+                folderName = folder.name,
+                coverFile = folder.coverFile,
+                categoryKey = categoryKey,
+                count = folder.files.size,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+            )
+            Spacer(modifier = Modifier.height(7.dp))
+            Text(
+                text = folder.name,
+                fontFamily = LocalAppFont.current,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 3.dp)
+            )
+            Text(
+                text = formatSize(folder.totalBytes),
+                fontFamily = LocalAppFont.current,
+                fontSize = 11.sp,
+                color = colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CategoryFolderGridCard(
+    folder: CategoryFolderBucket,
+    categoryKey: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = ExpressiveTheme.colors
+    val roundness = LocalCornerRoundness.current
+    val cardShape = RoundedCornerShape((22f * (roundness * 2).coerceIn(0.4f, 1.8f)).dp)
+
+    Card(
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = colors.container),
+        border = BorderStroke(1.dp, colors.line.copy(alpha = colors.lineAlpha * 0.8f)),
+        modifier = modifier
+            .clip(cardShape)
+            .clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            CategoryFolderCoverThumbnail(
+                folderName = folder.name,
+                coverFile = folder.coverFile,
+                categoryKey = categoryKey,
+                count = folder.files.size,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = folder.name,
+                fontFamily = LocalAppFont.current,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            val countStr = if (folder.files.size == 1) "1 item" else "${folder.files.size} items"
+            Text(
+                text = "$countStr · ${formatSize(folder.totalBytes)}",
+                fontFamily = LocalAppFont.current,
+                fontSize = 11.5.sp,
+                color = colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CategoryFolderCoverThumbnail(
+    folderName: String,
+    coverFile: FileItem,
+    categoryKey: String,
+    count: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = ExpressiveTheme.colors
+    val context = LocalContext.current
+    val ext = remember(coverFile.name) { coverFile.name.substringAfterLast('.', "").lowercase(Locale.getDefault()) }
+    val isVideo = remember(coverFile.type, ext) {
+        coverFile.type == "video" || ext in setOf("mp4", "mkv", "mov", "webm", "avi", "3gp", "ts", "m4v")
+    }
+    val hasPreview = remember(coverFile.name, coverFile.path, coverFile.thumbnailLink) { hasThumbnail(coverFile) }
+    var loadFailed by remember(coverFile.path, coverFile.thumbnailLink) { mutableStateOf(false) }
+    val showingImagePreview = hasPreview && !loadFailed
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.card)
+    ) {
+        if (showingImagePreview) {
+            val model = remember(coverFile.path, coverFile.thumbnailLink) {
+                when {
+                    coverFile.thumbnailLink != null -> coverFile.thumbnailLink
+                    coverFile.path.isNotEmpty() -> File(coverFile.path)
+                    else -> null
+                }
+            }
+            if (model != null) {
+                val request = remember(model, isVideo) {
+                    ImageRequest.Builder(context)
+                        .data(model)
+                        .size(256)
+                        .allowRgb565(true)
+                        .crossfade(false)
+                        .apply {
+                            if (isVideo) videoFrameMillis(1000L)
+                        }
+                        .listener(onError = { _, _ -> loadFailed = true })
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = coverFile.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (isVideo) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(30.dp)
+                            .background(Color.Black.copy(alpha = 0.52f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            } else {
+                loadFailed = true
+            }
+        }
+
+        if (!hasPreview || loadFailed) {
+            val pastel = remember(categoryKey, folderName) {
+                ExpressiveTokens.categoryPastel(categoryKey)
+            }
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CookieIcon(
+                    icon = fileIconForCategory(categoryKey, ext),
+                    bgColor = pastel,
+                    iconTint = ExpressiveTokens.OnPastel,
+                    size = 44.dp,
+                    lobes = cookieLobesForName(folderName)
+                )
+            }
+        }
+
+        if (showingImagePreview) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f))
+                        )
+                    )
+            )
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = if (showingImagePreview) Color.Black.copy(alpha = 0.62f) else colors.container.copy(alpha = 0.92f),
+            border = if (showingImagePreview) null else BorderStroke(0.5.dp, colors.line.copy(alpha = colors.lineAlpha)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                val badgeContentColor = if (showingImagePreview) Color.White else colors.text
+                Icon(
+                    imageVector = Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = badgeContentColor,
+                    modifier = Modifier.size(11.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = "$count",
+                    fontFamily = LocalAppFont.current,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeContentColor
+                )
+            }
+        }
+    }
 }
 
 private fun fileTypeCategory(name: String): String {
@@ -625,12 +1183,12 @@ private fun fileTypeCategory(name: String): String {
 private fun fileIconForCategory(type: String, ext: String): ImageVector {
     return when {
         type == "folder" -> Icons.Outlined.Folder
-        ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic") -> Icons.Outlined.Image
-        ext in setOf("mp4", "mkv", "mov", "webm", "avi") -> Icons.Outlined.VideoFile
-        ext in setOf("mp3", "flac", "wav", "m4a", "ogg") -> Icons.Outlined.AudioFile
-        ext in setOf("pdf", "doc", "docx", "txt", "xls", "xlsx", "ppt", "pptx") -> Icons.Outlined.Description
-        ext in setOf("apk", "xapk") -> Icons.Outlined.Apps
-        ext in setOf("zip", "rar", "7z", "tar", "gz") -> Icons.Outlined.Archive
+        type in setOf("image", "images") || ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic") -> Icons.Outlined.Image
+        type in setOf("video", "videos") || ext in setOf("mp4", "mkv", "mov", "webm", "avi") -> Icons.Outlined.VideoFile
+        type == "audio" || ext in setOf("mp3", "flac", "wav", "m4a", "ogg") -> Icons.Outlined.AudioFile
+        type in setOf("doc", "docs", "documents") || ext in setOf("pdf", "doc", "docx", "txt", "xls", "xlsx", "ppt", "pptx") -> Icons.Outlined.Description
+        type in setOf("apk", "app", "apps") || ext in setOf("apk", "xapk") -> Icons.Outlined.Apps
+        type in setOf("archive", "archives") || ext in setOf("zip", "rar", "7z", "tar", "gz") -> Icons.Outlined.Archive
         else -> Icons.AutoMirrored.Outlined.InsertDriveFile
     }
 }

@@ -1,7 +1,5 @@
 package com.ripple.filemanager.ui
 
-import coil.request.videoFrameMillis
-
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -11,15 +9,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Deselect
-import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,16 +24,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.request.videoFrameMillis
 import com.ripple.filemanager.*
 import com.ripple.filemanager.R
 import com.ripple.filemanager.ui.expressive.*
+import com.ripple.filemanager.ui.theme.LocalAppFont
+import java.io.File
 
 @Composable
 fun CleanerScreen(
@@ -51,7 +52,9 @@ fun CleanerScreen(
     val haptics = com.ripple.filemanager.haptics.rememberHapticsController { state.haptics }
 
     BackHandler(enabled = true) {
-        if (state.currentCleanerCategory != null) {
+        if (state.cleanerSelectedFiles.isNotEmpty()) {
+            onAction(AppAction.ClearCleanerSelection)
+        } else if (state.currentCleanerCategory != null) {
             onAction(AppAction.SetCleanerCategory(null))
         } else {
             onAction(AppAction.SetCleanerScreenVisible(false))
@@ -61,19 +64,32 @@ fun CleanerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(colors.bg)
             .navigationBarsPadding()
     ) {
         val data = state.cleanerData
 
         if (data != null) {
             if (state.currentCleanerCategory == null) {
+                val freeGb = data.freeStorageBytes.toFloat() / (1024f * 1024f * 1024f)
                 Column(modifier = Modifier.fillMaxSize()) {
-                    PageHeader(
-                        title = "Storage",
-                        onBack = { onAction(AppAction.SetCleanerScreenVisible(false)) }
+                    OrionTopBar(
+                        title = "Storage & Cleaner",
+                        subtitle = "%.1f GB available on device".format(freeGb),
+                        onBack = { onAction(AppAction.SetCleanerScreenVisible(false)) },
+                        actions = {
+                            OrionSettingsAndTrashActions(
+                                onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
+                                onTrashClick = {
+                                    haptics.tap()
+                                    onAction(AppAction.SetTrashScreenVisible(true))
+                                },
+                                trashBadgeCount = state.trashFiles.size
+                            )
+                        }
                     )
 
-                    ExpressiveStorageOverview(
+                    OrionStorageOverview(
                         data = data,
                         onCategoryClick = { categoryName ->
                             haptics.cleaner()
@@ -100,9 +116,9 @@ fun CleanerScreen(
                             val intent = Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
                             try {
                                 context.startActivity(intent)
-                            } catch (e: Exception) {
+                            } catch (_: Exception) {
                                 val fallback = Intent(Settings.ACTION_SETTINGS)
-                                try { context.startActivity(fallback) } catch (e2: Exception) {}
+                                try { context.startActivity(fallback) } catch (_: Exception) {}
                             }
                         }
                     )
@@ -131,34 +147,100 @@ fun CleanerScreen(
                         onTrashClick = { onAction(AppAction.SetTrashScreenVisible(true)) },
                         onFileClick = { file ->
                             val intent = Intent(Intent.ACTION_VIEW).apply {
-                                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", java.io.File(file.path))
+                                val uri = androidx.core.content.FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    File(file.path)
+                                )
                                 setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
-                            try { context.startActivity(intent) } catch (e: Exception) {}
+                            try { context.startActivity(intent) } catch (_: Exception) {}
                         },
                         onFileMenuClick = {},
                         modifier = Modifier.fillMaxSize()
                     )
                 }
             }
+        } else if (state.cleanerLoading) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                OrionTopBar(
+                    title = "Storage & Cleaner",
+                    subtitle = "Analyzing storage usage…",
+                    onBack = { onAction(AppAction.SetCleanerScreenVisible(false)) },
+                    actions = {
+                        OrionSettingsAndTrashActions(
+                            onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
+                            onTrashClick = {
+                                haptics.tap()
+                                onAction(AppAction.SetTrashScreenVisible(true))
+                            },
+                            trashBadgeCount = state.trashFiles.size
+                        )
+                    }
+                )
+                OrionListSkeleton(rows = 7)
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                OrionTopBar(
+                    title = "Storage & Cleaner",
+                    onBack = { onAction(AppAction.SetCleanerScreenVisible(false)) },
+                    actions = {
+                        OrionSettingsAndTrashActions(
+                            onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
+                            onTrashClick = {
+                                haptics.tap()
+                                onAction(AppAction.SetTrashScreenVisible(true))
+                            },
+                            trashBadgeCount = state.trashFiles.size
+                        )
+                    }
+                )
+                OrionEmptyState(
+                    icon = Icons.Outlined.CleaningServices,
+                    title = "Storage summary unavailable",
+                    body = "Tap refresh to scan device folders and file categories.",
+                    accent = ExpressiveColors.OrionAmber,
+                    actionLabel = "Scan storage",
+                    onAction = { onAction(AppAction.SetCleanerScreenVisible(true)) }
+                )
+            }
         }
 
-        if (state.cleanerLoading) {
+        if (state.cleanerLoading && data != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f)),
+                    .background(Color.Black.copy(alpha = 0.35f)),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = colors.accent)
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = colors.container
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ExpressiveCircularLoader(size = 24.dp, strokeWidth = 3.dp, color = colors.accent)
+                        Text(
+                            text = "Refreshing storage…",
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.text
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ExpressiveStorageOverview(
+private fun OrionStorageOverview(
     data: CleanerData,
     onCategoryClick: (String) -> Unit,
     onManageClick: () -> Unit
@@ -172,15 +254,15 @@ private fun ExpressiveStorageOverview(
 
     val categoryList = remember(data) {
         listOf(
-            StorageBreakdownItem("Documents", data.documents.totalSizeBytes, ExpressiveTokens.PastelSky, Icons.Outlined.Description, "doc"),
-            StorageBreakdownItem("Images", data.images.totalSizeBytes, ExpressiveTokens.PastelCoral, Icons.Outlined.Image, "image"),
-            StorageBreakdownItem("Videos", data.videos.totalSizeBytes, ExpressiveTokens.PastelRose, Icons.Outlined.VideoFile, "video"),
-            StorageBreakdownItem("Audio", data.audio.totalSizeBytes, ExpressiveTokens.PastelViolet, Icons.Outlined.AudioFile, "audio"),
-            StorageBreakdownItem("Apps", data.apps.totalSizeBytes, ExpressiveTokens.PastelSage, Icons.Outlined.Apps, "apk"),
-            StorageBreakdownItem("Archives", data.archives.totalSizeBytes, ExpressiveTokens.PastelLilac, Icons.Outlined.Archive, "archive"),
-            StorageBreakdownItem("Downloads", data.downloads.totalSizeBytes, ExpressiveTokens.PastelTeal, Icons.Outlined.Download, "download"),
-            StorageBreakdownItem("Large files", data.large.totalSizeBytes, ExpressiveTokens.PastelSand, Icons.AutoMirrored.Outlined.InsertDriveFile, "large"),
-            StorageBreakdownItem("Duplicates", data.duplicates.totalSizeBytes, ExpressiveTokens.PastelPeach, Icons.Outlined.FolderOpen, "duplicates")
+            StorageBreakdownItem("Documents", data.documents.totalSizeBytes, ExpressiveColors.categorySemantic("doc"), Icons.Outlined.Description, "doc"),
+            StorageBreakdownItem("Images", data.images.totalSizeBytes, ExpressiveColors.categorySemantic("image"), Icons.Outlined.Image, "image"),
+            StorageBreakdownItem("Videos", data.videos.totalSizeBytes, ExpressiveColors.categorySemantic("video"), Icons.Outlined.VideoFile, "video"),
+            StorageBreakdownItem("Audio", data.audio.totalSizeBytes, ExpressiveColors.categorySemantic("audio"), Icons.Outlined.AudioFile, "audio"),
+            StorageBreakdownItem("Apps", data.apps.totalSizeBytes, ExpressiveColors.categorySemantic("apk"), Icons.Outlined.Apps, "apk"),
+            StorageBreakdownItem("Archives", data.archives.totalSizeBytes, ExpressiveColors.categorySemantic("archive"), Icons.Outlined.Archive, "archive"),
+            StorageBreakdownItem("Downloads", data.downloads.totalSizeBytes, ExpressiveColors.categorySemantic("download"), Icons.Outlined.Download, "download"),
+            StorageBreakdownItem("Large files", data.large.totalSizeBytes, ExpressiveColors.OrionAmber, Icons.AutoMirrored.Outlined.InsertDriveFile, "large"),
+            StorageBreakdownItem("Duplicates", data.duplicates.totalSizeBytes, ExpressiveColors.OrionRose, Icons.Outlined.FolderOpen, "duplicates")
         )
     }
 
@@ -188,165 +270,189 @@ private fun ExpressiveStorageOverview(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 130.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp)
     ) {
-        // Container -> Inner Card: Storage Bar & Legend
-        item {
-            SectionContainer {
-                InnerCard {
-                    Column {
+        // Hero Storage Bar Card
+        item(key = "storage_hero") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(colors.container)
+                    .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), RoundedCornerShape(28.dp))
+                    .padding(20.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 18.dp, y = (-14).dp)
+                ) {
+                    OrionSpinner(
+                        polygon = OrionShapes.Cookie12Sided,
+                        color = colors.accent.copy(alpha = 0.08f),
+                        size = 110.dp,
+                        periodMs = 28000
+                    )
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "Internal storage".uppercase(),
+                            text = "INTERNAL STORAGE",
+                            fontFamily = LocalAppFont.current,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
                             color = colors.muted
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = "%.1f GB".format(usedGb),
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Light,
-                                color = colors.text
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "used of %.1f GB".format(totalGb),
-                                fontSize = 14.sp,
-                                color = colors.muted,
-                                modifier = Modifier.padding(bottom = 4.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        // 22dp Segmented Bar (2dp gaps, 6dp min width)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(22.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(colors.insetCard)
-                        ) {
-                            val totalUsed = usedBytes.toFloat().coerceAtLeast(1f)
-                            categoryList.forEachIndexed { index, cat ->
-                                val fraction = (cat.sizeBytes.toFloat() / totalUsed).coerceIn(0f, 1f)
-                                if (fraction > 0f) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(fraction.coerceAtLeast(0.04f))
-                                            .fillMaxHeight()
-                                            .background(cat.color)
-                                    )
-                                    if (index < categoryList.size - 1) {
-                                        Spacer(modifier = Modifier.width(2.dp))
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Legend rows
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            categoryList.forEach { cat ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onCategoryClick(cat.name) }
-                                        .padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(10.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(cat.color)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = cat.name,
-                                        fontSize = 13.sp,
-                                        color = colors.text,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = formatFileSize(cat.sizeBytes),
-                                        fontSize = 12.sp,
-                                        color = colors.muted
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Free Space Card with SD Cookie Icon and MANAGE Pill Button
-        item {
-            SectionContainer {
-                InnerCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            CookieIcon(
-                                icon = Icons.Outlined.SdCard,
-                                bgColor = ExpressiveTokens.PastelSand,
-                                size = 48.dp,
-                                lobes = 8
-                            )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column {
-                                Text(
-                                    text = "%.1f GB free".format(freeGb),
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.text
-                                )
-                                Text(
-                                    text = "$freePercent% free of total storage",
-                                    fontSize = 12.sp,
-                                    color = colors.muted
-                                )
-                            }
-                        }
-
-                        // MANAGE pill button
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(colors.accent)
-                                .clickable(onClick = onManageClick)
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent.copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "MANAGE",
+                                text = "$freePercent% free",
+                                fontFamily = LocalAppFont.current,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.ink
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accent
                             )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "%.1f GB".format(usedGb),
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.text
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "used of %.1f GB".format(totalGb),
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 14.sp,
+                            color = colors.muted,
+                            modifier = Modifier.padding(bottom = 5.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Segmented usage bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(20.dp)
+                            .clip(CircleShape)
+                            .background(colors.card),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        val totalUsed = usedBytes.toFloat().coerceAtLeast(1f)
+                        categoryList.forEach { cat ->
+                            val fraction = (cat.sizeBytes.toFloat() / totalUsed).coerceIn(0f, 1f)
+                            if (fraction > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(fraction.coerceAtLeast(0.035f))
+                                        .fillMaxHeight()
+                                        .background(cat.color)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Compact 2-column legend pills
+                    val legendRows = categoryList.chunked(2)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        legendRows.forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pair.forEach { cat ->
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(colors.card)
+                                            .clickable { onCategoryClick(cat.name) }
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(cat.color)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = cat.name,
+                                            fontFamily = LocalAppFont.current,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = formatFileSize(cat.sizeBytes),
+                                            fontFamily = LocalAppFont.current,
+                                            fontSize = 11.sp,
+                                            color = colors.muted
+                                        )
+                                    }
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Storage Breakdown Section Title
-        item {
-            SectionTitle(title = "Storage breakdown")
+        // System Storage Manage Banner Strip
+        item(key = "manage_strip") {
+            OrionBannerStrip(
+                title = "%.1f GB free".format(freeGb),
+                subtitle = "Open Android system storage manager",
+                buttonLabel = "Manage",
+                leadingContent = {
+                    OrionTonalIcon(
+                        icon = Icons.Outlined.SdCard,
+                        accent = ExpressiveColors.OrionAmber,
+                        size = 44.dp
+                    )
+                },
+                onAction = onManageClick
+            )
         }
 
-        // 2-column cards (cookie icon, name, size, %) – last odd card spans 2 columns
-        item {
+        // Storage Breakdown Header
+        item(key = "breakdown_header") {
+            OrionSectionHeader(
+                title = "Storage breakdown",
+                subtitle = "Tap any category to inspect and reclaim space"
+            )
+        }
+
+        // 2-column Bento grid (last odd item spans full width)
+        item(key = "breakdown_grid") {
             val totalUsed = usedBytes.toFloat().coerceAtLeast(1f)
             val rows = categoryList.chunked(2)
 
@@ -357,13 +463,13 @@ private fun ExpressiveStorageOverview(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            StorageCategoryCard(
+                            OrionStorageCategoryCard(
                                 item = pair[0],
                                 totalUsed = totalUsed,
                                 onClick = { onCategoryClick(pair[0].name) },
                                 modifier = Modifier.weight(1f)
                             )
-                            StorageCategoryCard(
+                            OrionStorageCategoryCard(
                                 item = pair[1],
                                 totalUsed = totalUsed,
                                 onClick = { onCategoryClick(pair[1].name) },
@@ -371,8 +477,7 @@ private fun ExpressiveStorageOverview(
                             )
                         }
                     } else {
-                        // Last odd card spans full 2 columns
-                        StorageCategoryCard(
+                        OrionStorageCategoryCard(
                             item = pair[0],
                             totalUsed = totalUsed,
                             onClick = { onCategoryClick(pair[0].name) },
@@ -394,7 +499,7 @@ private data class StorageBreakdownItem(
 )
 
 @Composable
-private fun StorageCategoryCard(
+private fun OrionStorageCategoryCard(
     item: StorageBreakdownItem,
     totalUsed: Float,
     onClick: () -> Unit,
@@ -402,52 +507,76 @@ private fun StorageCategoryCard(
 ) {
     val colors = ExpressiveTheme.colors
     val pct = ((item.sizeBytes.toFloat() / totalUsed) * 100).toInt()
+    val (tonalBg, tonalFg) = orionTonal(item.color)
+    val cardShape = RoundedCornerShape(24.dp)
 
-    Card(
-        shape = RoundedCornerShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.card),
-        modifier = modifier.clickable(onClick = onClick)
+    Box(
+        modifier = modifier
+            .orionSpringClick(cardShape, onClick = onClick)
+            .background(colors.container)
+            .border(1.dp, colors.line.copy(alpha = colors.lineAlpha), cardShape)
+            .padding(14.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                CookieIcon(
-                    icon = item.icon,
-                    bgColor = item.color,
-                    size = 42.dp,
-                    lobes = 8
-                )
-                Text(
-                    text = "$pct%",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.muted
-                )
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(OrionShapes.Cookie6Shape)
+                        .background(tonalBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = null,
+                        tint = tonalFg,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(tonalBg)
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "$pct%",
+                        fontFamily = LocalAppFont.current,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tonalFg
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Text(
                 text = item.name,
-                fontSize = 14.sp,
+                fontFamily = LocalAppFont.current,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
 
+            Spacer(modifier = Modifier.height(2.dp))
+
             Text(
                 text = formatFileSize(item.sizeBytes),
-                fontSize = 12.sp,
+                fontFamily = LocalAppFont.current,
+                fontSize = 12.5.sp,
                 color = colors.muted
             )
         }
     }
 }
-
 
 @Composable
 fun CategoryDetailView(
@@ -455,14 +584,17 @@ fun CategoryDetailView(
     selectedFiles: kotlinx.collections.immutable.ImmutableSet<Int>,
     cornerRoundness: Float,
     gridColumns: Int,
-    iconShape: com.ripple.filemanager.IconShapeType,
+    iconShape: IconShapeType,
     onFileToggle: (Int) -> Unit
 ) {
+    val colors = ExpressiveTheme.colors
     val haptics = com.ripple.filemanager.haptics.LocalHaptics.current
     if (categoryData.files.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.no_files_to_clean))
-        }
+        OrionEmptyState(
+            icon = Icons.Outlined.CleaningServices,
+            title = stringResource(R.string.no_files_to_clean),
+            accent = colors.accent
+        )
         return
     }
 
@@ -470,57 +602,105 @@ fun CategoryDetailView(
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(gridColumns),
-        contentPadding = PaddingValues(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(categoryData.files, key = { it.path }) { file ->
             val isSelected = selectedFiles.contains(file.id)
             val isMedia = file.type in setOf("image", "video")
-            
+            val cardShape = RoundedCornerShape(20.dp)
+
             Box(
                 modifier = Modifier
                     .aspectRatio(if (gridColumns > 2) 1f else 0.85f)
-                    .clip(com.ripple.filemanager.ui.getDynamicCornerShape(8f, cornerRoundness))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { haptics.tap(); onFileToggle(file.id) }
+                    .orionSpringClick(cardShape) {
+                        haptics.tap()
+                        onFileToggle(file.id)
+                    }
+                    .background(colors.card)
+                    .border(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) colors.accent else colors.line.copy(alpha = colors.lineAlpha),
+                        shape = cardShape
+                    )
             ) {
                 if (isMedia) {
                     val requestBuilder = remember(file.path) {
-                        coil.request.ImageRequest.Builder(context)
-                            .data(java.io.File(file.path))
+                        ImageRequest.Builder(context)
+                            .data(File(file.path))
                             .apply { if (file.type == "video") videoFrameMillis(1000L) }
                             .build()
                     }
-                    coil.compose.AsyncImage(
+                    AsyncImage(
                         model = requestBuilder,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                        contentScale = ContentScale.Crop
                     )
                 } else {
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(8.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Box(modifier = Modifier.size(48.dp)) {
-                            FileShapeIcon(type = file.type, name = file.name, size = 48, path = file.path, iconShape = iconShape, duration = file.duration)
+                            FileShapeIcon(
+                                type = file.type,
+                                name = file.name,
+                                size = 48,
+                                path = file.path,
+                                iconShape = iconShape,
+                                duration = file.duration
+                            )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(file.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = file.name,
+                            fontFamily = LocalAppFont.current,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         if (!file.isEmptyFolder) {
-                            Text(file.size, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = file.size,
+                                fontFamily = LocalAppFont.current,
+                                fontSize = 11.sp,
+                                color = colors.muted
+                            )
                         }
                     }
                 }
-                
-                RadioButton(
-                    selected = isSelected,
-                    onClick = { haptics.tap(); onFileToggle(file.id) },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
-                )
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) colors.accent else colors.bg.copy(alpha = 0.65f))
+                        .border(
+                            width = 1.5.dp,
+                            color = if (isSelected) colors.accent else Color.White.copy(alpha = 0.7f),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = "Selected",
+                            tint = colors.ink,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
             }
         }
     }
