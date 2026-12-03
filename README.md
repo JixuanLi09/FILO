@@ -1,4 +1,4 @@
-# RippleFiles-File Manager
+# FILO
 
 RippleFiles is a beautifully designed, expressive file manager for Android, built with modern Kotlin and Jetpack Compose. It features a unique, customizable design language called "Skyline Ledger" that combines hard-edged geometric shapes with elegant typography and fluid micro-animations.
 
