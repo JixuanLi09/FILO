@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Filo</string>
-    <string name="launcher_name">Filo</string>
+    <string name="app_name">FILO</string>
+    <string name="launcher_name">FILO</string>
     <string name="cancel">取消</string>
     <string name="back">返回</string>
     <string name="select_all">全选</string>
@@ -121,7 +121,7 @@
     <string name="scanning_progress">正在扫描…</string>
     <string name="path_label">路径</string>
     <string name="downloading_file">正在下载文件…</string>
-    <string name="app_name_title">Filo</string>
+    <string name="app_name_title">FILO</string>
     <string name="app_subtitle">快速、现代、安全的下一代文件管理器</string>
     <string name="create_action">创建</string>
     <string name="device_storage_label">设备存储</string>
@@ -218,10 +218,10 @@
     <string name="grid_columns_value">%1$d 列</string>
     <string name="bin_retention_title">回收站文件保留时长</string>
     <string name="bin_retention_desc">超过选定时限的文件将被彻底删除</string>
-    <string name="app_name_brand">Filo</string>
+    <string name="app_name_brand">FILO</string>
     <string name="app_tagline">流线型现代文件管理器</string>
     <string name="developer_name">Gokul K</string>
-    <string name="developer_email">gokul@ripplefiles.app</string>
+    <string name="developer_email">rajesh@filo.app</string>
     <string name="provider_gdrive">Google Drive</string>
     <string name="provider_mega">Mega</string>
     <string name="provider_dropbox">Dropbox</string>
@@ -234,7 +234,7 @@
     <string name="developer_label">开发者</string>
     <string name="lead_developer_title">主开发者兼设计师</string>
     <string name="made_with_love">用心打造精雕细琢的优质应用。</string>
-    <string name="copyright_notice">© 2026 Filo. 保留所有权利。</string>
+    <string name="copyright_notice">© 2026 FILO. 保留所有权利。</string>
     <string name="paste_here">粘贴到此处</string>
     <string name="status_and_filename">%1$s %2$s</string>
     <string name="into_target">→ %1$s</string>

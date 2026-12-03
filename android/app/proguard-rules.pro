@@ -1,5 +1,5 @@
 # ============================================================================
-# Ripple Files ProGuard & R8 Optimization Rules
+# FILO ProGuard & R8 Optimization Rules
 # ============================================================================
 
 # R8 Diagnostic Output

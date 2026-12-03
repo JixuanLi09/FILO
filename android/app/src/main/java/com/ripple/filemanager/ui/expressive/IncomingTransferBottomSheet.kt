@@ -78,7 +78,7 @@ fun IncomingTransferBottomSheet(
             OrionInfoCard(
                 icon = Icons.Outlined.Download,
                 title = "${request.files.size} file${if (request.files.size > 1) "s" else ""} ($totalSizeFormatted)",
-                body = "Files will be saved to Downloads/RippleReceived",
+                body = "Files will be saved to Downloads/FILOReceived",
                 accent = ExpressiveColors.OrionTeal,
                 modifier = Modifier.padding(horizontal = 24.dp)
             )

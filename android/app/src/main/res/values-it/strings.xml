@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Filo</string>
-    <string name="launcher_name">Filo</string>
+    <string name="app_name">FILO</string>
+    <string name="launcher_name">FILO</string>
     <string name="cancel">Annulla</string>
     <string name="back">Indietro</string>
     <string name="select_all">Seleziona tutto</string>
@@ -121,7 +121,7 @@
     <string name="scanning_progress">Scansione in corso…</string>
     <string name="path_label">Percorso</string>
     <string name="downloading_file">Download file in corso…</string>
-    <string name="app_name_title">Filo</string>
+    <string name="app_name_title">FILO</string>
     <string name="app_subtitle">Gestore file moderno, veloce e sicuro</string>
     <string name="create_action">Crea</string>
     <string name="device_storage_label">Memoria dispositivo</string>
@@ -218,10 +218,10 @@
     <string name="grid_columns_value">%1$d colonne</string>
     <string name="bin_retention_title">Periodo di conservazione cestino</string>
     <string name="bin_retention_desc">I file più vecchi del periodo selezionato saranno eliminati</string>
-    <string name="app_name_brand">Filo</string>
+    <string name="app_name_brand">FILO</string>
     <string name="app_tagline">Gestore file moderno e fluido</string>
     <string name="developer_name">Gokul K</string>
-    <string name="developer_email">gokul@ripplefiles.app</string>
+    <string name="developer_email">rajesh@filo.app</string>
     <string name="provider_gdrive">Google Drive</string>
     <string name="provider_mega">Mega</string>
     <string name="provider_dropbox">Dropbox</string>
@@ -234,7 +234,7 @@
     <string name="developer_label">Sviluppatore</string>
     <string name="lead_developer_title">Sviluppatore principale e Designer</string>
     <string name="made_with_love">Creato con cura e passione.</string>
-    <string name="copyright_notice">© 2026 Filo. Tutti i diritti riservati.</string>
+    <string name="copyright_notice">© 2026 FILO. Tutti i diritti riservati.</string>
     <string name="paste_here">Incolla qui</string>
     <string name="status_and_filename">%1$s %2$s</string>
     <string name="into_target">in %1$s</string>

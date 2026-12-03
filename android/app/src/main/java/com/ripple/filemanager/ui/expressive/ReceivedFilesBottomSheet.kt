@@ -120,7 +120,7 @@ fun ReceivedFilesBottomSheet(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${singleFile.size} · Saved to RippleReceived",
+                                text = "${singleFile.size} · Saved to FILOReceived",
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 12.sp,
                                 color = colors.muted,

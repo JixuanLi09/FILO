@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Filo</string>
-    <string name="launcher_name">Filo</string>
+    <string name="app_name">FILO</string>
+    <string name="launcher_name">FILO</string>
     <string name="cancel">İptal</string>
     <string name="back">Geri</string>
     <string name="select_all">Tümünü Seç</string>
@@ -121,7 +121,7 @@
     <string name="scanning_progress">Taranıyor…</string>
     <string name="path_label">Yol</string>
     <string name="downloading_file">Dosya indiriliyor…</string>
-    <string name="app_name_title">Filo</string>
+    <string name="app_name_title">FILO</string>
     <string name="app_subtitle">Hızlı, modern ve güvenli dosya yöneticisi</string>
     <string name="create_action">Oluştur</string>
     <string name="device_storage_label">Cihaz depolaması</string>
@@ -218,10 +218,10 @@
     <string name="grid_columns_value">%1$d sütun</string>
     <string name="bin_retention_title">Çöp kutusu saklama süresi</string>
     <string name="bin_retention_desc">Seçilen süreyi aşan dosyalar kalıcı olarak silinecektir</string>
-    <string name="app_name_brand">Filo</string>
+    <string name="app_name_brand">FILO</string>
     <string name="app_tagline">Akıcı ve modern dosya yöneticisi</string>
     <string name="developer_name">Gokul K</string>
-    <string name="developer_email">gokul@ripplefiles.app</string>
+    <string name="developer_email">rajesh@filo.app</string>
     <string name="provider_gdrive">Google Drive</string>
     <string name="provider_mega">Mega</string>
     <string name="provider_dropbox">Dropbox</string>
@@ -234,7 +234,7 @@
     <string name="developer_label">Geliştirici</string>
     <string name="lead_developer_title">Baş Geliştirici ve Tasarımcı</string>
     <string name="made_with_love">Temiz ve kaliteli yazılım tutkusuyla üretildi.</string>
-    <string name="copyright_notice">© 2026 Filo. Tüm hakları saklıdır.</string>
+    <string name="copyright_notice">© 2026 FILO. Tüm hakları saklıdır.</string>
     <string name="paste_here">Buraya yapıştır</string>
     <string name="status_and_filename">%1$s %2$s</string>
     <string name="into_target">şuraya: %1$s</string>

@@ -177,7 +177,7 @@ fun ExpressiveDrawerContent(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Text(
-                                text = "Filo",
+                                text = "FILO",
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,

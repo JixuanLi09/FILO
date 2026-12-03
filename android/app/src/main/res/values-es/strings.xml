@@ -116,7 +116,7 @@
     <string name="scanning_progress">ESCANEANDO...</string>
     <string name="path_label">RUTA</string>
     <string name="downloading_file">Descargando archivo...</string>
-    <string name="app_name_title">Filo</string>
+    <string name="app_name_title">FILO</string>
     <string name="app_subtitle">Explorador de archivos expresivo</string>
     <string name="create_action">Crear</string>
     <string name="device_storage_label">Almacenamiento del dispositivo</string>
@@ -205,10 +205,10 @@
     <string name="grid_columns_value">%1$d</string>
     <string name="bin_retention_title">Papelera (%1$d %2$s)</string>
     <string name="bin_retention_desc">Archivos eliminados tras %1$d %2$s</string>
-    <string name="app_name_brand">Filo</string>
+    <string name="app_name_brand">FILO</string>
     <string name="app_tagline">Every file, in flow.</string>
     <string name="developer_name">GokuCruz</string>
-    <string name="developer_email">gokulsb009@gmail.com</string>
+    <string name="developer_email">rajesh@filo.app</string>
     <string name="provider_gdrive">GDrive</string>
     <string name="provider_mega">Mega</string>
     <string name="provider_dropbox">Dropbox</string>
@@ -216,8 +216,8 @@
     <string name="provider_ftp">FTP</string>
     <string name="provider_sftp">SFTP</string>
     <string name="version_label">Versión %1$s</string>
-    <string name="about_app_title">Acerca de Filo</string>
-    <string name="app_description">Filo es un gestor de archivos moderno, potente y con un hermoso diseño creado para Android.</string>
+    <string name="about_app_title">Acerca de FILO</string>
+    <string name="app_description">FILO es un gestor de archivos moderno, potente y con un hermoso diseño creado para Android.</string>
     <string name="developer_label">Desarrollador</string>
     <string name="lead_developer_title">Desarrollador Principal</string>
     <string name="made_with_love">Hecho con ❤️ en India</string>
@@ -324,8 +324,8 @@
     <string name="add_action">+ Añadir</string>
     <string name="clear_action">Limpiar</string>
     <string name="create_title">Crear</string>
-    <string name="app_name">Filo</string>
-    <string name="launcher_name">Filo</string>
+    <string name="app_name">FILO</string>
+    <string name="launcher_name">FILO</string>
     <string name="settings_music_player">Reproductor de música</string>
     <string name="settings_music_player_desc">Preferencias de reproducción y mini reproductor</string>
     <string name="settings_mini_player_auto_close">Cerrar automáticamente al pausar</string>

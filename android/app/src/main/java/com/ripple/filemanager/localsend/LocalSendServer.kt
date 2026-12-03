@@ -445,7 +445,7 @@ class LocalSendServer(
             }
         }
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val receivedDir = File(downloads, "RippleReceived")
+        val receivedDir = File(downloads, "FILOReceived")
         if (!receivedDir.exists()) {
             receivedDir.mkdirs()
         }

@@ -255,7 +255,7 @@ fun OrionSearchHeader(
             ) {
                 Icon(
                     imageVector = leadingIcon,
-                    contentDescription = "Filo",
+                    contentDescription = "FILO",
                     tint = colors.ink,
                     modifier = Modifier.size(21.dp)
                 )

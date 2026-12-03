@@ -298,7 +298,7 @@ private fun SettingsHubContent(
                     letterSpacing = (-0.4).sp
                 )
                 Text(
-                    text = "Filo v${BuildConfig.VERSION_NAME} · %.1f GB free".format(state.storageFreeGb),
+                    text = "FILO v${BuildConfig.VERSION_NAME} · %.1f GB free".format(state.storageFreeGb),
                     fontFamily = LocalAppFont.current,
                     fontSize = 13.sp,
                     color = colors.muted,
@@ -1493,7 +1493,7 @@ private fun SettingsSecurityContent(state: AppState, onAction: (AppAction) -> Un
                         color = colors.text
                     )
                     Text(
-                        text = "Lock Filo on launch & when returning from background",
+                        text = "Lock FILO on launch & when returning from background",
                         fontFamily = LocalAppFont.current,
                         fontSize = 12.sp,
                         color = colors.muted
@@ -1665,7 +1665,7 @@ private fun SettingsNearbyShareContent(
     var showNameDialog by remember { mutableStateOf(false) }
     var tempDeviceName by remember(state.nearbyDeviceName) { mutableStateOf(state.nearbyDeviceName) }
 
-    val defaultPath = "${Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path}/RippleReceived"
+    val defaultPath = "${Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path}/FILOReceived"
     val displayPath = state.nearbyReceivePath.ifEmpty { defaultPath }
 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {

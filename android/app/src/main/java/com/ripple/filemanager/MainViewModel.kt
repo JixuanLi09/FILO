@@ -421,7 +421,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val defaultDeviceName = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
         val savedDeviceName = prefs.getString("device_name", defaultDeviceName) ?: defaultDeviceName
-        val defaultReceivePath = "$downloadPath/RippleReceived"
+        val defaultReceivePath = "$downloadPath/FILOReceived"
         val savedReceivePath = prefs.getString("nearby_receive_path", defaultReceivePath) ?: defaultReceivePath
         val savedAskBeforeReceiving = prefs.getBoolean("nearby_ask_before_receiving", true)
         val savedMiniPlayerAutoClose = prefs.getInt("mini_player_auto_close_seconds", 0)

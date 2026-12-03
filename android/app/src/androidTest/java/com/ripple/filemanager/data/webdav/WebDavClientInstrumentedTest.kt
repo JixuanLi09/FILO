@@ -90,8 +90,8 @@ class WebDavClientInstrumentedTest {
 
     @Test
     fun test04_uploadThenListShowsFile(): Unit = runBlocking {
-        val localFile = File.createTempFile("ripple_upload_test", ".txt").apply {
-            writeText("Ripple Files WebDAV round-trip test — ${System.currentTimeMillis()}")
+        val localFile = File.createTempFile("filo_upload_test", ".txt").apply {
+            writeText("FILO WebDAV round-trip test — ${System.currentTimeMillis()}")
         }
 
         client.upload(localFile, "$testFolder/round-trip.txt", mimeType = "text/plain")
@@ -107,12 +107,12 @@ class WebDavClientInstrumentedTest {
     @Test
     fun test05_downloadMatchesUploadedContent(): Unit = runBlocking {
         val originalText = "Round-trip integrity check ${System.currentTimeMillis()}"
-        val localUpload = File.createTempFile("ripple_download_source", ".txt").apply {
+        val localUpload = File.createTempFile("filo_download_source", ".txt").apply {
             writeText(originalText)
         }
         client.upload(localUpload, "$testFolder/integrity.txt", mimeType = "text/plain")
 
-        val downloadTarget = File.createTempFile("ripple_download_target", ".txt")
+        val downloadTarget = File.createTempFile("filo_download_target", ".txt")
         client.download("$testFolder/integrity.txt", downloadTarget)
 
         assertEquals(originalText, downloadTarget.readText())
@@ -123,7 +123,7 @@ class WebDavClientInstrumentedTest {
 
     @Test
     fun test06_moveRenamesFileOnServer(): Unit = runBlocking {
-        val localFile = File.createTempFile("ripple_move_test", ".txt").apply {
+        val localFile = File.createTempFile("filo_move_test", ".txt").apply {
             writeText("move me")
         }
         client.upload(localFile, "$testFolder/before-move.txt", mimeType = "text/plain")
@@ -138,7 +138,7 @@ class WebDavClientInstrumentedTest {
 
     @Test
     fun test07_deleteRemovesFileFromServer(): Unit = runBlocking {
-        val localFile = File.createTempFile("ripple_delete_test", ".txt").apply {
+        val localFile = File.createTempFile("filo_delete_test", ".txt").apply {
             writeText("delete me")
         }
         client.upload(localFile, "$testFolder/to-delete.txt", mimeType = "text/plain")

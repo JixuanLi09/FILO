@@ -411,7 +411,7 @@ class FileRepository(private val context: Context) {
                 NetHttpTransport(),
                 GsonFactory.getDefaultInstance(),
                 credential
-            ).setApplicationName("Filo").build()
+            ).setApplicationName("FILO").build()
             prefs.edit().putString("google_drive_email", email).apply()
         } else {
             driveService = null
@@ -1611,8 +1611,8 @@ class FileRepository(private val context: Context) {
                 val name = dir.name
                 !path.contains("/Android/data") &&
                 !path.contains("/Android/obb") &&
-                !name.startsWith(".ripple_trash") &&
-                !path.contains("/.ripple_trash") &&
+                !name.startsWith(".filo_trash") &&
+                !path.contains("/.filo_trash") &&
                 !name.startsWith(".filo_vault") &&
                 (!name.startsWith(".") || dir == rootDir)
             }.forEach { file ->
@@ -1620,7 +1620,7 @@ class FileRepository(private val context: Context) {
                 val name = file.name
                 if (name.startsWith(".")) return@forEach
                 val fullPath = file.absolutePath
-                if (fullPath.contains("/.ripple_trash") || fullPath.contains("/.filo_vault")) return@forEach
+                if (fullPath.contains("/.filo_trash") || fullPath.contains("/.filo_vault")) return@forEach
                 processedCount++
                 if (processedCount % 128 == 0) {
                     yield()
@@ -1824,7 +1824,7 @@ class FileRepository(private val context: Context) {
         )
     }
 
-    val trashDir = File(Environment.getExternalStorageDirectory(), ".ripple_trash")
+    val trashDir = File(Environment.getExternalStorageDirectory(), ".filo_trash")
 
 suspend fun moveToTrash(paths: List<String>) = withContext(Dispatchers.IO) {
         if (!trashDir.exists()) trashDir.mkdirs()

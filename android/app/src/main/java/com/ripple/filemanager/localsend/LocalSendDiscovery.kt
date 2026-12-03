@@ -75,7 +75,7 @@ class LocalSendDiscovery(
         // Acquire Android MulticastLock
         try {
             val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            multicastLock = wifi?.createMulticastLock("RippleLocalSendMulticastLock")?.apply {
+            multicastLock = wifi?.createMulticastLock("FILOLocalSendMulticastLock")?.apply {
                 setReferenceCounted(true)
                 acquire()
             }

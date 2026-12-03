@@ -1274,7 +1274,7 @@ fun MainContent(
                 ) {
                     OrionTopBar(
                         title = stringResource(R.string.something_went_wrong),
-                        subtitle = "Filo",
+                        subtitle = "FILO",
                         onBack = onDrawerOpen,
                         actions = {
                             OrionSettingsAndTrashActions(
@@ -2853,7 +2853,7 @@ fun MainContent(
                 onOpenFolder = { folderPath ->
                     onAction(com.ripple.filemanager.AppAction.NearbyShareAction.DismissReceivedFilesPrompt)
                     onAction(com.ripple.filemanager.AppAction.NavTabTapped("browse"))
-                    onAction(com.ripple.filemanager.AppAction.SetLocation(folderPath, "RippleReceived"))
+                    onAction(com.ripple.filemanager.AppAction.SetLocation(folderPath, "FILOReceived"))
                 },
                 onDismiss = {
                     onAction(com.ripple.filemanager.AppAction.NearbyShareAction.DismissReceivedFilesPrompt)
@@ -2863,7 +2863,7 @@ fun MainContent(
 
         if (state.incomingSharePrompt != null) {
             val prompt = state.incomingSharePrompt
-            com.ripple.filemanager.ui.expressive.SaveToRippleSheet(
+            com.ripple.filemanager.ui.expressive.SaveToFiloSheet(
                 prompt = prompt,
                 onSave = { destinationPath ->
                     onAction(com.ripple.filemanager.AppAction.SaveIncomingShare(destinationPath))
@@ -3917,7 +3917,7 @@ fun AppLockOverlay(
         val hostActivity = activity ?: return
         launchBiometricPrompt(
             activity = hostActivity,
-            title = "Unlock Filo",
+            title = "Unlock FILO",
             subtitle = "Verify your identity to continue",
             onSuccess = { onUnlock(null) },
             onFallbackToPassword = { msg ->
@@ -3965,7 +3965,7 @@ fun AppLockOverlay(
                 )
 
                 Text(
-                    text = "Filo is locked",
+                    text = "FILO is locked",
                     fontFamily = LocalAppFont.current,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold,

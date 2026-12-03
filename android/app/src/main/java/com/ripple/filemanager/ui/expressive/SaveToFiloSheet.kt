@@ -35,7 +35,7 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SaveToRippleSheet(
+fun SaveToFiloSheet(
     prompt: IncomingSharePrompt,
     onSave: (destinationPath: String) -> Unit,
     onDismiss: () -> Unit
@@ -107,7 +107,7 @@ fun SaveToRippleSheet(
             )
 
             OrionSheetTitle(
-                title = "Save to Filo",
+                title = "Save to FILO",
                 subtitle = if (isSingleFile) "1 incoming file ($totalSizeFormatted)" else "${files.size} incoming files ($totalSizeFormatted)",
                 icon = if (isSingleFile && singleFile != null) getFileCategoryIcon(singleFile.type) else Icons.Outlined.SaveAlt,
                 accent = if (isSingleFile && singleFile != null) ExpressiveColors.categorySemantic(singleFile.type) else ExpressiveColors.OrionTeal

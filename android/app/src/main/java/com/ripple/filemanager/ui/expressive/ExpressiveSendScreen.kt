@@ -528,7 +528,7 @@ fun ExpressiveSendScreen(
                 OrionInfoCard(
                     icon = if (state.isNearbyReceiving) Icons.Outlined.WifiTethering else Icons.Outlined.WifiOff,
                     title = if (state.isNearbyReceiving) "Searching for nearby devices..." else "Receiving is turned off",
-                    body = "Open LocalSend or Filo on another device connected to the same Wi-Fi network.",
+                    body = "Open LocalSend or FILO on another device connected to the same Wi-Fi network.",
                     accent = if (state.isNearbyReceiving) ExpressiveTokens.OrionPurple else ExpressiveTokens.OrionAmber,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )

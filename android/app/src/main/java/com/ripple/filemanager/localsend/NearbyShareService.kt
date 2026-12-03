@@ -83,7 +83,7 @@ class NearbyShareService : Service() {
             val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = powerManager.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
-                "RippleFiles:NearbyShareWakeLock"
+                "FILO:NearbyShareWakeLock"
             ).apply {
                 setReferenceCounted(false)
                 acquire(12 * 60 * 60 * 1000L) // 12 hours max
@@ -213,7 +213,7 @@ class NearbyShareService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Filo Nearby Share")
+            .setContentTitle("FILO Nearby Share")
             .setContentText(status)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(isOngoing)

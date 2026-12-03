@@ -13,7 +13,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
-/** A file or folder entry returned by a WebDAV PROPFIND, in Ripple Files' own shape. */
+/** A file or folder entry returned by a WebDAV PROPFIND, in FILO's own shape. */
 data class WebDavEntry(
     val name: String,
     val path: String,

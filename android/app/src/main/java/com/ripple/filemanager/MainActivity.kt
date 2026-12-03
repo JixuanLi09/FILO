@@ -112,7 +112,7 @@ class MainActivity : FragmentActivity() {
         Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
             try {
                 val trace = android.util.Log.getStackTraceString(throwable)
-                android.util.Log.e("RippleCrash", "Fatal exception in Ripple Files", throwable)
+                android.util.Log.e("FILOCrash", "Fatal exception in FILO", throwable)
                 val crashLog = java.io.File(filesDir, "crash_log.txt")
                 crashLog.writeText(trace)
                 try {
@@ -120,7 +120,7 @@ class MainActivity : FragmentActivity() {
                     extLog.writeText(trace)
                 } catch (e: Exception) {}
                 try {
-                    val dlLog = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "ripple_crash_log.txt")
+                    val dlLog = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "filo_crash_log.txt")
                     dlLog.writeText(trace)
                 } catch (e: Exception) {}
 
