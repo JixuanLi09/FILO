@@ -220,8 +220,8 @@
     <string name="bin_retention_desc">선택한 기간이 지난 파일은 영구적으로 삭제됩니다</string>
     <string name="app_name_brand">FILO</string>
     <string name="app_tagline">현대적이고 직관적인 파일 매니저</string>
-    <string name="developer_name">Gokul K</string>
-    <string name="developer_email">rajesh@filo.app</string>
+    <string name="developer_name">Rajesh M</string>
+    <string name="developer_email">rajeshsakti151@gmail.com</string>
     <string name="provider_gdrive">Google Drive</string>
     <string name="provider_mega">Mega</string>
     <string name="provider_dropbox">Dropbox</string>

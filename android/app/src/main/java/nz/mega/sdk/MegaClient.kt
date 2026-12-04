@@ -1,7 +1,7 @@
 package nz.mega.sdk
 
 import android.content.Context
-import com.ripple.filemanager.FileItem
+import com.filo.filemanager.FileItem
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.text.SimpleDateFormat
 import java.util.Date

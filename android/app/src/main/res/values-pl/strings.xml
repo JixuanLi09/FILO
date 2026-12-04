@@ -207,8 +207,8 @@
     <string name="bin_retention_desc">Pliki usuwane po %1$d %2$s</string>
     <string name="app_name_brand">FILO</string>
     <string name="app_tagline">Every file, in flow.</string>
-    <string name="developer_name">GokuCruz</string>
-    <string name="developer_email">rajesh@filo.app</string>
+    <string name="developer_name">Rajesh</string>
+    <string name="developer_email">rajeshsakti151@gmail.com</string>
     <string name="provider_gdrive">GDrive</string>
     <string name="provider_mega">Mega</string>
     <string name="provider_dropbox">Dropbox</string>
@@ -221,7 +221,7 @@
     <string name="developer_label">Programista</string>
     <string name="lead_developer_title">Główny Programista</string>
     <string name="made_with_love">Zrobione z ❤️ w Indiach</string>
-    <string name="copyright_notice">© %1$d GokuCruz. Wszelkie prawa zastrzeżone.</string>
+    <string name="copyright_notice">© %1$d Rajesh. Wszelkie prawa zastrzeżone.</string>
     <string name="paste_here">WKLEJ TUTAJ</string>
     <string name="status_and_filename">%1$s · %2$s</string>
     <string name="into_target">DO %1$s</string>

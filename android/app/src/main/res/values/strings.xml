@@ -287,8 +287,8 @@
     <!-- Do Not Translate -->
     <string name="app_name_brand" translatable="false">FILO</string>
     <string name="app_tagline" translatable="false">Every file, in flow.</string>
-    <string name="developer_name" translatable="false">GokuCruz</string>
-    <string name="developer_email" translatable="false">rajesh@filo.app</string>
+    <string name="developer_name" translatable="false">Rajesh</string>
+    <string name="developer_email" translatable="false">rajeshsakti151@gmail.com</string>
     
     <string name="provider_gdrive" translatable="false">GDrive</string>
     <string name="provider_mega" translatable="false">Mega</string>
@@ -304,7 +304,7 @@
     <string name="developer_label">Developer</string>
     <string name="lead_developer_title">Lead Developer</string>
     <string name="made_with_love">Made with ❤️ in India</string>
-    <string name="copyright_notice">© %1$d GokuCruz. All rights reserved.</string>
+    <string name="copyright_notice">© %1$d Rajesh. All rights reserved.</string>
     
     <string name="paste_here">PASTE HERE</string>
     <string name="status_and_filename">%1$s · %2$s</string>

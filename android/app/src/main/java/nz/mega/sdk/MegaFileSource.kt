@@ -1,7 +1,7 @@
 package nz.mega.sdk
 
-import com.ripple.filemanager.FileItem
-import com.ripple.filemanager.data.core.FileSource
+import com.filo.filemanager.FileItem
+import com.filo.filemanager.data.core.FileSource
 import java.io.File
 
 /**

@@ -220,8 +220,8 @@
     <string name="bin_retention_desc">Seçilen süreyi aşan dosyalar kalıcı olarak silinecektir</string>
     <string name="app_name_brand">FILO</string>
     <string name="app_tagline">Akıcı ve modern dosya yöneticisi</string>
-    <string name="developer_name">Gokul K</string>
-    <string name="developer_email">rajesh@filo.app</string>
+    <string name="developer_name">Rajesh M</string>
+    <string name="developer_email">rajeshsakti151@gmail.com</string>
     <string name="provider_gdrive">Google Drive</string>
     <string name="provider_mega">Mega</string>
     <string name="provider_dropbox">Dropbox</string>

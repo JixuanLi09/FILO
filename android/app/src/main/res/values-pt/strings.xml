@@ -207,8 +207,8 @@
     <string name="bin_retention_desc">Arquivos excluídos após %1$d %2$s</string>
     <string name="app_name_brand">FILO</string>
     <string name="app_tagline">Every file, in flow.</string>
-    <string name="developer_name">GokuCruz</string>
-    <string name="developer_email">rajesh@filo.app</string>
+    <string name="developer_name">Rajesh</string>
+    <string name="developer_email">rajeshsakti151@gmail.com</string>
     <string name="provider_gdrive">GDrive</string>
     <string name="provider_mega">Mega</string>
     <string name="provider_dropbox">Dropbox</string>
@@ -221,7 +221,7 @@
     <string name="developer_label">Desenvolvedor</string>
     <string name="lead_developer_title">Desenvolvedor Principal</string>
     <string name="made_with_love">Feito com ❤️ na Índia</string>
-    <string name="copyright_notice">© %1$d GokuCruz. Todos os direitos reservados.</string>
+    <string name="copyright_notice">© %1$d Rajesh. Todos os direitos reservados.</string>
     <string name="paste_here">COLAR AQUI</string>
     <string name="status_and_filename">%1$s · %2$s</string>
     <string name="into_target">EM %1$s</string>

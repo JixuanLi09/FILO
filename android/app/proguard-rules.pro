@@ -41,15 +41,15 @@
 # ============================================================================
 # App Models & Data Classes (Serialized / Deserialized via Gson & Reflection)
 # ============================================================================
--keepclassmembers class com.ripple.filemanager.data.** {
+-keepclassmembers class com.filo.filemanager.data.** {
     <fields>;
 }
--keep class com.ripple.filemanager.localsend.*Dto { *; }
--keepclassmembers class com.ripple.filemanager.localsend.** {
+-keep class com.filo.filemanager.localsend.*Dto { *; }
+-keepclassmembers class com.filo.filemanager.localsend.** {
     <fields>;
 }
 -keep class fi.iki.elonen.** { *; }
--keepclassmembers class com.ripple.filemanager.FileItem {
+-keepclassmembers class com.filo.filemanager.FileItem {
     <fields>;
 }
 -keep class com.google.gson.reflect.TypeToken
@@ -64,11 +64,11 @@
 # ============================================================================
 # Services, BroadcastReceivers & WorkManager Workers
 # ============================================================================
--keep class com.ripple.filemanager.** extends android.app.Service
--keep class com.ripple.filemanager.** extends android.content.BroadcastReceiver
--keep class com.ripple.filemanager.** extends androidx.work.ListenableWorker
--keep class com.ripple.filemanager.** extends androidx.work.Worker
--keep class com.ripple.filemanager.archive.ArchiveExtractWorker { *; }
+-keep class com.filo.filemanager.** extends android.app.Service
+-keep class com.filo.filemanager.** extends android.content.BroadcastReceiver
+-keep class com.filo.filemanager.** extends androidx.work.ListenableWorker
+-keep class com.filo.filemanager.** extends androidx.work.Worker
+-keep class com.filo.filemanager.archive.ArchiveExtractWorker { *; }
 
 # ============================================================================
 # Cryptography & BouncyCastle (TLS, KeyStore, Certificates)
@@ -159,8 +159,8 @@
 -keep class moe.shizuku.api.ShizukuApiConstants { *; }
 -keep class rikka.shizuku.** { *; }
 -keep interface rikka.shizuku.** { *; }
--keep class com.ripple.filemanager.shizuku.** { *; }
--keep interface com.ripple.filemanager.shizuku.** { *; }
+-keep class com.filo.filemanager.shizuku.** { *; }
+-keep interface com.filo.filemanager.shizuku.** { *; }
 -dontwarn moe.shizuku.**
 -dontwarn dev.rikka.shizuku.**
 -dontwarn com.github.topjohnwu.libsu.**
@@ -176,7 +176,7 @@
 -keep class * implements coil.fetch.Fetcher$Factory { *; }
 -keep class * implements coil.decode.Decoder { *; }
 -keep class * implements coil.decode.Decoder$Factory { *; }
--keep class com.ripple.filemanager.ui.DocumentThumbnailFetcher** { *; }
+-keep class com.filo.filemanager.ui.DocumentThumbnailFetcher** { *; }
 -keep class coil.decode.VideoFrameDecoder** { *; }
 
 # ============================================================================
