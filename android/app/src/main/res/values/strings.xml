@@ -877,4 +877,19 @@
     <string name="about_license">License</string>
     <string name="about_built_with">Built with</string>
     <string name="about_environment">Environment</string>
+
+    <string name="transfer_receiving_from">Receiving from %1$s</string>
+    <string name="transfer_sending_to">Sending to %1$s</string>
+    <string name="transfer_status_connecting">Connecting...</string>
+    <string name="transfer_status_waiting">Waiting for acceptance...</string>
+    <string name="transfer_status_transferring">Transferring (%1$d/%2$d)</string>
+    <string name="transfer_status_completed">Completed</string>
+    <string name="transfer_status_failed">Failed</string>
+    <string name="transfer_status_declined">Declined</string>
+    <string name="transfer_status_cancelled">Cancelled</string>
+    <string name="transfer_file_received">File Received</string>
+    <string name="transfer_n_files_received">%1$d Files Received</string>
+    <string name="transfer_saved_to">%1$s · Saved to FILOReceived</string>
+    <string name="transfer_open_file">Open File</string>
+    <string name="transfer_open_folder">Open Folder</string>
 </resources>

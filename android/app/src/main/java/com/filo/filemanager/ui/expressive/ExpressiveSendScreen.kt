@@ -202,7 +202,7 @@ fun ExpressiveSendScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = if (session.isIncoming) "Receiving from ${session.peer.alias}" else "Sending to ${session.peer.alias}",
+                                        text = if (session.isIncoming) stringResource(R.string.transfer_receiving_from, session.peer.alias) else stringResource(R.string.transfer_sending_to, session.peer.alias),
                                         fontFamily = LocalAppFont.current,
                                         fontSize = 15.5.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -212,13 +212,17 @@ fun ExpressiveSendScreen(
                                     )
                                     Text(
                                         text = when (session.status) {
-                                            TransferStatus.INITIALIZING -> "Connecting..."
-                                            TransferStatus.WAITING_ACCEPT -> "Waiting for acceptance..."
-                                            TransferStatus.IN_PROGRESS -> "Transferring (${session.currentFileIndex + 1}/${session.files.size})"
-                                            TransferStatus.COMPLETED -> "Completed"
-                                            TransferStatus.FAILED -> session.errorMessage ?: "Failed"
-                                            TransferStatus.REJECTED -> "Declined"
-                                            TransferStatus.CANCELLED -> "Cancelled"
+                                            TransferStatus.INITIALIZING -> stringResource(R.string.transfer_status_connecting)
+                                            TransferStatus.WAITING_ACCEPT -> stringResource(R.string.transfer_status_waiting)
+                                            TransferStatus.IN_PROGRESS -> stringResource(
+                                                R.string.transfer_status_transferring,
+                                                session.currentFileIndex + 1,
+                                                session.files.size
+                                            )
+                                            TransferStatus.COMPLETED -> stringResource(R.string.transfer_status_completed)
+                                            TransferStatus.FAILED -> session.errorMessage ?: stringResource(R.string.transfer_status_failed)
+                                            TransferStatus.REJECTED -> stringResource(R.string.transfer_status_declined)
+                                            TransferStatus.CANCELLED -> stringResource(R.string.transfer_status_cancelled)
                                         },
                                         fontFamily = LocalAppFont.current,
                                         fontSize = 12.5.sp,
