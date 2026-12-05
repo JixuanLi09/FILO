@@ -78,7 +78,7 @@ fun ReceivedFilesBottomSheet(
 
             OrionSheetTitle(
                 title = if (isSingleFile) "File Received" else "${files.size} Files Received",
-                subtitle = "From ${prompt.peerAlias} · $totalSizeFormatted",
+                subtitle = stringResource(R.string.transfer_from, prompt.peerAlias, totalSizeFormatted),
                 icon = if (isSingleFile && singleFile != null) getFileCategoryIcon(singleFile.type) else Icons.Outlined.CheckCircle,
                 accent = if (isSingleFile && singleFile != null) ExpressiveColors.categorySemantic(singleFile.type) else ExpressiveColors.OrionGreen
             )

@@ -136,7 +136,7 @@ fun ExpressiveSendScreen(
                 subtitle = stringResource(R.string.settings_nearby_share),
                 leftIcon = Icons.Default.Menu,
                 onLeftClick = onMenuClick,
-                leftDescription = "Open menu",
+                leftDescription = stringResource(R.string.nav_open_menu),
                 rightAction = {
                     OrionSettingsAndTrashActions(
                         onSettingsClick = { onAction(AppAction.SetShowSettingsScreen(true)) },
@@ -394,7 +394,7 @@ fun ExpressiveSendScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Remove",
+                                        contentDescription = stringResource(R.string.common_remove),
                                         tint = colors.muted,
                                         modifier = Modifier
                                             .size(16.dp)
@@ -406,7 +406,7 @@ fun ExpressiveSendScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Tap any nearby device to start sending",
+                            text = stringResource(R.string.send_nearby_hint),
                             fontFamily = LocalAppFont.current,
                             fontSize = 12.sp,
                             color = colors.accent
@@ -430,14 +430,14 @@ fun ExpressiveSendScreen(
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column {
                                     Text(
-                                        text = "Files to send",
+                                        text = stringResource(R.string.send_files_to_send),
                                         fontFamily = LocalAppFont.current,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.text
                                     )
                                     Text(
-                                        text = "Pick files for nearby sharing",
+                                        text = stringResource(R.string.send_files_to_send_sub),
                                         fontFamily = LocalAppFont.current,
                                         fontSize = 12.5.sp,
                                         color = colors.muted
@@ -457,7 +457,7 @@ fun ExpressiveSendScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
                             ) {
                                 Text(
-                                    text = "Choose",
+                                    text = stringResource(R.string.common_choose),
                                     fontFamily = LocalAppFont.current,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -492,14 +492,14 @@ fun ExpressiveSendScreen(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Text(
-                                text = "Receive files",
+                                text = stringResource(R.string.send_receive_files),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.text
                             )
                             Text(
-                                text = if (state.isNearbyReceiving) "Visible to nearby devices" else "Hidden from radar",
+                                text = if (state.isNearbyReceiving) stringResource(R.string.send_visible_to_nearby) else stringResource(R.string.send_hidden_from_radar),
                                 fontFamily = LocalAppFont.current,
                                 fontSize = 12.5.sp,
                                 color = colors.muted
@@ -519,7 +519,7 @@ fun ExpressiveSendScreen(
         item(key = "peers_header") {
             OrionSectionHeader(
                 title = stringResource(R.string.nearby_devices, state.nearbyPeers.size),
-                subtitle = if (state.nearbyPeers.isEmpty()) "LocalSend v2 protocol on Wi-Fi" else "Tap a device to send"
+                subtitle = if (state.nearbyPeers.isEmpty()) stringResource(R.string.send_protocol_hint) else stringResource(R.string.send_tap_device)
             )
         }
 
@@ -527,8 +527,8 @@ fun ExpressiveSendScreen(
             item(key = "peers_empty") {
                 OrionInfoCard(
                     icon = if (state.isNearbyReceiving) Icons.Outlined.WifiTethering else Icons.Outlined.WifiOff,
-                    title = if (state.isNearbyReceiving) "Searching for nearby devices..." else "Receiving is turned off",
-                    body = "Open LocalSend or FILO on another device connected to the same Wi-Fi network.",
+                    title = if (state.isNearbyReceiving) stringResource(R.string.send_searching) else stringResource(R.string.send_receiving_off),
+                    body = stringResource(R.string.send_searching_body),
                     accent = if (state.isNearbyReceiving) ExpressiveTokens.OrionPurple else ExpressiveTokens.OrionAmber,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
@@ -601,7 +601,7 @@ fun ExpressiveSendScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)
                             ) {
                                 Text(
-                                    text = "Send",
+                                    text = stringResource(R.string.common_send),
                                     fontFamily = LocalAppFont.current,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold
